@@ -17,3 +17,9 @@
 - Repo: main pushed (docs + CodeQL baseline commit 0c05580); branch protection on main (admin bypass; no force-push/delete); Dependabot alerts on; CodeQL via workflow because default-setup API 404s; dependabot.yml/CI/templates deferred to main at the integration merge.
 - Checks: build 0 errors, test 7/7, publish + launch + UIA verify OK; process terminated. Zero network APIs in source (no telemetry).
 - Next-ticket risks: RAM over ADR estimate; tray click not machine-simulated; CI unexercised until first push/PR on main; Win10 22H2 untested.
+
+## Ticket #9 - distribution + release (implementer)
+- Landed on ticket/9 (6e938f9): release check (ReleaseChecker + IReleaseFeed + GitHub adapter: distinct UA, ETag/304 reuse, silent on 403/429/404), first-run "start with Windows" dialog (HKCU Run key, %LOCALAPPDATA% marker, checkable tray toggle), Inno Setup per-user installer script (PrivilegesRequired=lowest, x64compatible), tag-triggered release workflow (installer + portable zip + single exe + SHA256SUMS.txt, tag-vs-csproj version guard, ISCC detect-or-install), winget manifest prepared under manifests/ (schema-validated; NOT submitted), README SmartScreen/Smart App Control caveat + hash verification + privacy wording (release check = only outbound call).
+- Version 0.1.0 wired everywhere (csproj, Inno AppVersion, manifest, comparison). Proposed tag: v0.1.0. Publishing hold respected: no tags/releases/winget PRs; tag push + winget submission await user approval.
+- Checks: build 0 errors/0 warnings; tests 35/35 (28 new); publish OK (exe 69.4 MB); hand-verified first-run dialog/toggle/Run key/marker via UIA; Inno 7.1.1 silent install+uninstall dry run OK; winget validate exit 0; workflow staging/hashes/notes simulated OK.
+- Risks: release workflow unexercised on Actions; update-check E2E only verifiable post-first-release; csproj untouched (no #3 overlap) but App/MainWindow shell files changed - possible conflict if #3 touches them.
