@@ -294,10 +294,18 @@ public sealed class AdvancedViewData
             }
         }
 
+        // Keyed by the RAW process name, not the normalised one: the sampler
+        // reports one entry per PDH instance ("msedge#23"), and several
+        // instances of one family collapse to the same normalised key - a
+        // last-write-wins normalised key would show a sibling instance's rate
+        // (often an idle one) against this row. The chunk keys are raw names
+        // too (the engine accumulates per observed instance), so the raw key
+        // is the only one that pairs a row with its own live rate. Signature /
+        // anomaly / allowlist matching below still normalises, as it must.
         var liveRates = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
         foreach (var p in snapshot.Live.Processes)
         {
-            liveRates[Normalize(p.ProcessName)] = p.BytesPerSecond;
+            liveRates[p.ProcessName] = p.BytesPerSecond;
         }
 
         return totals
@@ -305,7 +313,7 @@ public sealed class AdvancedViewData
             {
                 string normalized = Normalize(t.ProcessName);
                 double gbPerDay = t.WriteBytes / GbBytes;
-                double mbPerSec = liveRates.GetValueOrDefault(normalized);
+                double mbPerSec = liveRates.GetValueOrDefault(t.ProcessName);
                 bool writingWhileIdle = snapshot.Live.IsIdle && mbPerSec > 0;
 
                 SignatureMatch? match = matchesByProcess.GetValueOrDefault(normalized);
