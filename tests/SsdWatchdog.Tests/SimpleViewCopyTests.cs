@@ -121,6 +121,35 @@ public class SimpleViewCopyTests
         Assert.NotEqual(tag, SimpleViewCopy.ToastTag(BudgetIncident()));
     }
 
+    // ---------- Self-footprint footer (ticket #6) ----------
+
+    [Fact]
+    public void SelfFootprintLineStatesMegabytesInPlainLanguage()
+    {
+        Assert.Equal(
+            "This app has written about 3.4 MB today.",
+            SimpleViewCopy.SelfFootprintLine(3_400_000));
+    }
+
+    [Fact]
+    public void SelfFootprintLineScalesToGigabytesForHeavyDays()
+    {
+        Assert.Equal(
+            "This app has written about 2.5 GB today.",
+            SimpleViewCopy.SelfFootprintLine(2_500_000_000));
+    }
+
+    [Fact]
+    public void SelfFootprintLineStaysHonestBelowOneMegabyte()
+    {
+        Assert.Equal(
+            "This app has written less than 1 MB today.",
+            SimpleViewCopy.SelfFootprintLine(500_000));
+        Assert.Equal(
+            "This app has written less than 1 MB today.",
+            SimpleViewCopy.SelfFootprintLine(0));
+    }
+
     // ---------- plain-language rules over all copy ----------
 
     [Fact]
@@ -152,6 +181,9 @@ public class SimpleViewCopyTests
             SimpleViewCopy.ToastBody(DriveIncident(), DetectionConfig.Defaults.DailyBudgetBytes),
             SimpleViewCopy.ToastHeadline(BudgetIncident()),
             SimpleViewCopy.ToastBody(BudgetIncident(), DetectionConfig.Defaults.DailyBudgetBytes),
+            SimpleViewCopy.SelfFootprintLine(500_000),
+            SimpleViewCopy.SelfFootprintLine(3_400_000),
+            SimpleViewCopy.SelfFootprintLine(2_500_000_000),
         ];
 
         foreach (var line in allCopy)

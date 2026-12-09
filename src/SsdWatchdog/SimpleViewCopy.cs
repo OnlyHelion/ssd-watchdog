@@ -109,6 +109,22 @@ public static class SimpleViewCopy
             ? $"Your {exposure.Software} is a version with a known problem."
             : $"Your {exposure.Software} is a version reported to cause this problem.";
 
+    // ---------- ticket #6: Self-footprint footer ----------
+
+    /// <summary>
+    /// Plain-language Self-footprint line for the Simple-view footer (ticket #6,
+    /// user story 31): how much this app has written today, measured with the
+    /// same counters it watches. No jargon; the figure is honest and calm.
+    /// </summary>
+    public static string SelfFootprintLine(long todayBytes) => todayBytes switch
+    {
+        >= 1_000_000_000 =>
+            $"This app has written about {(todayBytes / 1_000_000_000.0).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)} GB today.",
+        >= 1_000_000 =>
+            $"This app has written about {(todayBytes / 1_000_000.0).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)} MB today.",
+        _ => "This app has written less than 1 MB today.",
+    };
+
     private static string FormatGigabytes(double bytes)
     {
         double gigabytes = bytes / 1_000_000_000;

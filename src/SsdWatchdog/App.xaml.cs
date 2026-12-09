@@ -7,6 +7,7 @@ using System.Windows.Media;
 using Hardcodet.Wpf.TaskbarNotification;
 using SsdWatchdog.Detection;
 using SsdWatchdog.Monitoring;
+using SsdWatchdog.Persistence;
 using SsdWatchdog.Signatures;
 using SsdWatchdog.Startup;
 using SsdWatchdog.Updates;
@@ -43,6 +44,9 @@ public partial class App : Application
     private IdleSignalDetector? _idleDetector;
     private MonitorLoop? _monitorLoop;
     private MenuItem? _startWithWindowsMenuItem;
+    private SqliteRollupStore? _rollupStore;
+    private RollupRecorder? _rollupRecorder;
+    private SelfFootprintMeter? _selfFootprintMeter;
 
     private IStartWithWindowsEntry _startWithWindows = null!;
     private FirstRunStartupOffer _firstRunOffer = null!;
@@ -126,6 +130,27 @@ public partial class App : Application
         var engine = new DetectionEngine(detectionConfig, SystemClock.Instance, signatureFeed.Signatures);
         var toastSink = new AnomalyToastSink(detectionConfig);
 
+        // Persistence + Self-footprint (ticket #6): SQLite rollups under
+        // %LOCALAPPDATA%\SSD Watchdog, and the app's own writes measured with
+        // the same counters it watches. Everything here is optional: if the
+        // database cannot be opened, history degrades to nothing and the
+        // watchdog keeps watching. Ticket #5's SMART sampler (when merged)
+        // feeds the same store through IRollupStore.RecordSmartHourly.
+        var persistenceConfig = PersistenceConfig.Defaults;
+        try
+        {
+            _rollupStore = new SqliteRollupStore(SqliteRollupStore.GetDefaultDatabasePath(), persistenceConfig);
+            _rollupRecorder = new RollupRecorder(persistenceConfig, _rollupStore);
+            _selfFootprintMeter = new SelfFootprintMeter(persistenceConfig, _rollupStore);
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"[ssd-watchdog] persistence unavailable, running without history: {ex.Message}");
+            _rollupStore = null;
+            _rollupRecorder = null;
+            _selfFootprintMeter = null;
+        }
+
         _monitorLoop = new MonitorLoop(
             _sampler,
             _idleDetector,
@@ -134,13 +159,17 @@ public partial class App : Application
             toastSink,
             PublishResult,
             versionScanner,
-            artifactWatcher);
+            artifactWatcher,
+            _rollupRecorder,
+            _selfFootprintMeter);
         _monitorLoop.Start();
     }
 
     /// <summary>
     /// Detection results arrive on the monitor loop's background thread; the
-    /// Simple view updates on the UI thread.
+    /// Simple view updates on the UI thread. The Self-footprint figure
+    /// (ticket #6) rides along: null while the meter is not measuring yet
+    /// (the footer then hides itself rather than show a fake zero).
     /// </summary>
     private void PublishResult(DetectionResult result)
     {
@@ -152,7 +181,8 @@ public partial class App : Application
         }
 
         bool driveSignalHealthy = sampler.DriveSignalHealthy;
-        window.Dispatcher.BeginInvoke(() => window.UpdateFromResult(result, driveSignalHealthy));
+        long? selfFootprintTodayBytes = _selfFootprintMeter?.TodayBytes;
+        window.Dispatcher.BeginInvoke(() => window.UpdateFromResult(result, driveSignalHealthy, selfFootprintTodayBytes));
     }
 
     private ContextMenu BuildTrayMenu()
@@ -292,6 +322,15 @@ public partial class App : Application
         _idleDetector = null;
         _sampler?.Dispose();
         _sampler = null;
+
+        // Ticket #6: flush pending rollup rows and the Self-footprint total
+        // before closing the database (history survives the restart).
+        _rollupRecorder?.FlushPending(DateTimeOffset.UtcNow);
+        _rollupRecorder = null;
+        _selfFootprintMeter?.Dispose();
+        _selfFootprintMeter = null;
+        _rollupStore?.Dispose();
+        _rollupStore = null;
     }
 
     protected override void OnExit(ExitEventArgs e)
