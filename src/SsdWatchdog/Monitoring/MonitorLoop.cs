@@ -170,15 +170,9 @@ public sealed class MonitorLoop : IDisposable
                 }
             }
 
-            // Ticket #6: incident history (the timeline, ticket #8, reads it).
-            try
-            {
-                _rollupRecorder?.RecordIncidents(result.NewIncidents, result.Alerts);
-            }
-            catch (Exception)
-            {
-                // Persistence degrades; the watchdog keeps watching.
-            }
+            // Ticket #7: incidents are recorded by the engine itself through
+            // its IIncidentStore seam (the single incident writer) - nothing
+            // to do here.
 
             _onResult(result);
         }

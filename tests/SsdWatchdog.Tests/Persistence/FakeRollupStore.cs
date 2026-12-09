@@ -20,12 +20,6 @@ internal sealed class FakeRollupStore : IRollupStore
     /// <summary>SMART samples that reached the store (ticket #5's seam).</summary>
     public List<SmartHourlySample> SmartSamples { get; } = [];
 
-    /// <summary>Incident rows that reached the store.</summary>
-    public List<IncidentRollup> Incidents { get; } = [];
-
-    /// <summary>Incident ids passed to DismissIncident.</summary>
-    public List<string> DismissedIncidentIds { get; } = [];
-
     /// <summary>How many times retention ran (the recorder triggers it; the store does the deletes).</summary>
     public int RetentionRuns { get; private set; }
 
@@ -45,10 +39,6 @@ internal sealed class FakeRollupStore : IRollupStore
     }
 
     public void RecordSmartHourly(SmartHourlySample sample) => SmartSamples.Add(sample);
-
-    public void RecordIncident(IncidentRollup incident) => Incidents.Add(incident);
-
-    public void DismissIncident(string incidentId, DateTimeOffset dismissedUtc) => DismissedIncidentIds.Add(incidentId);
 
     public IReadOnlyDictionary<string, long> GetDriveDayTotals(long dayUtc) =>
         DriveDaySeed.TryGetValue(dayUtc, out var totals) ? totals : new Dictionary<string, long>();

@@ -36,25 +36,14 @@ public sealed record SmartHourlySample(
     long? PowerOnHours);
 
 /// <summary>
-/// One incident row. Incidents persist until dismissed (spec: user story 18);
-/// unlike the rollup tables this one legitimately UPDATEs on dismiss - the
-/// append-only rule covers the rollups, retention deletes being the only
-/// other writes here. <paramref name="PayloadJson"/> is a snapshot of the
-/// engine's Incident for the timeline (ticket #8).
-/// </summary>
-public sealed record IncidentRollup(
-    string Id,
-    string? SignatureId,
-    DateTimeOffset OpenedUtc,
-    string? PayloadJson);
-
-/// <summary>
 /// The persistence boundary (ticket #6): append-only rollups, the SMART
-/// ingestion seam, incident history, and retention. The SQLite adapter is a
-/// thin implementation behind this interface with NO dedicated unit-test
-/// surface in v1 (spec: Testing Decisions - engine-seam-only); engine-side
-/// tests fake this interface. All methods are best-effort: the production
-/// adapter may fail (disk, locks) and callers treat persistence as
+/// ingestion seam, and retention. Incidents are NOT part of this interface -
+/// the engine owns their lifecycle through <see cref="Detection.IIncidentStore"/>
+/// (ticket #7), and the SQLite adapter implements that interface too (single
+/// incident writer). The adapter is a thin implementation with NO dedicated
+/// unit-test surface in v1 (spec: Testing Decisions - engine-seam-only);
+/// engine-side tests fake the interfaces. All methods are best-effort: the
+/// production adapter may fail (disk, locks) and callers treat persistence as
 /// non-fatal - the watchdog keeps watching either way.
 /// </summary>
 public interface IRollupStore
@@ -68,12 +57,6 @@ public interface IRollupStore
 
     /// <summary>Stores one hourly SMART sample (ticket #5's ingestion seam).</summary>
     void RecordSmartHourly(SmartHourlySample sample);
-
-    /// <summary>Records an incident as opened (history for the timeline, ticket #8).</summary>
-    void RecordIncident(IncidentRollup incident);
-
-    /// <summary>Marks an incident dismissed. Not wired in v1 (no dismiss UI yet); the timeline ticket uses it.</summary>
-    void DismissIncident(string incidentId, DateTimeOffset dismissedUtc);
 
     /// <summary>
     /// Stored per-drive totals for one UTC day (empty when nothing is stored).
