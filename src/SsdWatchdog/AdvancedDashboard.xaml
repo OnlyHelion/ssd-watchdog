@@ -344,19 +344,22 @@
                                                                     </Style.Triggers>
                                                                 </Style>
                                                             </Border.Style>
+                                                            <!-- Chip text: one style, per-key Foreground
+                                                                 setters (a trigger may not swap the Style
+                                                                 itself - WPF refuses it at seal time). -->
                                                             <TextBlock Text="{Binding ChipText}" VerticalAlignment="Center">
                                                                 <TextBlock.Style>
                                                                     <Style TargetType="TextBlock" BasedOn="{StaticResource ChipTextStyle}">
                                                                         <Setter Property="Foreground" Value="{StaticResource GreyLightBrush}" />
                                                                         <Style.Triggers>
                                                                             <DataTrigger Binding="{Binding ChipKey}" Value="Sig">
-                                                                                <Setter Property="Style" Value="{StaticResource ChipSigTextStyle}" />
+                                                                                <Setter Property="Foreground" Value="{StaticResource AccentBlueLightBrush}" />
                                                                             </DataTrigger>
                                                                             <DataTrigger Binding="{Binding ChipKey}" Value="Anomaly">
-                                                                                <Setter Property="Style" Value="{StaticResource ChipAnomalyTextStyle}" />
+                                                                                <Setter Property="Foreground" Value="{StaticResource AmberLightBrush}" />
                                                                             </DataTrigger>
                                                                             <DataTrigger Binding="{Binding ChipKey}" Value="Self">
-                                                                                <Setter Property="Style" Value="{StaticResource ChipSelfTextStyle}" />
+                                                                                <Setter Property="Foreground" Value="{StaticResource SelfFootprintLightBrush}" />
                                                                             </DataTrigger>
                                                                         </Style.Triggers>
                                                                     </Style>
@@ -501,7 +504,7 @@
                                                                     <Setter Property="Foreground" Value="{StaticResource AmberLightBrush}" />
                                                                     <Style.Triggers>
                                                                         <DataTrigger Binding="{Binding KindIsSignature}" Value="True">
-                                                                            <Setter Property="Style" Value="{StaticResource ChipSigTextStyle}" />
+                                                                            <Setter Property="Foreground" Value="{StaticResource AccentBlueLightBrush}" />
                                                                         </DataTrigger>
                                                                     </Style.Triggers>
                                                                 </Style>
