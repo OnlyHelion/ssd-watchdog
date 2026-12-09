@@ -36,9 +36,10 @@ public interface ISelfFootprintMeter : IDisposable
 ///     "same counters" requirement): the counter covers all I/O the process
 ///     generates (file, network, device), not only verified NAND writes.
 ///   - Finding the own instance: the instance name from the executable path
-///     first (PDH process instances are image basenames), with a one-time
-///     Process\ID Process scan as the authoritative fallback (handles #N
-///     suffixes and odd naming).
+///     first (PDH process instances are image basenames), validated against
+///     the authoritative Process\ID Process counter (a same-named instance
+///     can belong to another process), with a one-time full PID scan as the
+///     fallback.
 ///
 /// Pitfalls handled (ticket-3 exploration notes, Area 1): first read of a
 /// two-read rate counter is 0.0 and is discarded (prime); a missing/corrupt
@@ -183,7 +184,15 @@ public sealed class SelfFootprintMeter : ISelfFootprintMeter
 
     /// <summary>
     /// Creates the write-rate counter for this app's own PDH instance:
-    /// executable-path basename first, ID Process scan as fallback.
+    /// executable-path basename first, validated against the authoritative
+    /// <c>ID Process</c> counter, with a full PID scan as the fallback.
+    ///
+    /// Validation matters because PDH instance names are image basenames and
+    /// duplicates get #N suffixes: with several same-named processes running
+    /// (e.g. developers testing side by side) the plain name can belong to
+    /// ANOTHER process, and measuring it would report its writes as ours.
+    /// A name candidate is accepted only when its ID Process equals this
+    /// process's PID; otherwise the scan finds the right suffixed instance.
     /// </summary>
     private bool TryCreateOwnWriteCounter()
     {
@@ -195,17 +204,43 @@ public sealed class SelfFootprintMeter : ISelfFootprintMeter
                 try
                 {
                     _writeCounter = new PerformanceCounter(ProcessCategoryName, WriteCounterName, candidate);
-                    return true;
                 }
                 catch (InvalidOperationException)
                 {
                     // No such instance name; try the next candidate / the scan.
+                    continue;
                 }
+
+                if (InstanceIsOwn(candidate))
+                {
+                    return true;
+                }
+
+                // The name belongs to another process: reject it and try on.
+                _writeCounter.Dispose();
+                _writeCounter = null;
             }
         }
 
         _writeCounter = FindOwnInstanceByPid();
         return _writeCounter is not null;
+    }
+
+    /// <summary>
+    /// True when <paramref name="instanceName"/>'s PDH instance is THIS
+    /// process (ID Process is a raw counter - one read is authoritative).
+    /// </summary>
+    private static bool InstanceIsOwn(string instanceName)
+    {
+        try
+        {
+            using var pidCounter = new PerformanceCounter(ProcessCategoryName, PidCounterName, instanceName);
+            return (int)pidCounter.NextValue() == Environment.ProcessId;
+        }
+        catch (InvalidOperationException)
+        {
+            return false;
+        }
     }
 
     /// <summary>
