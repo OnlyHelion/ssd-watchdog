@@ -145,6 +145,13 @@ public sealed class SelfFootprintMeter : ISelfFootprintMeter
 
                 if (nowUtc - _lastPersistUtc >= _config.RollupFlushInterval)
                 {
+                    // Stamp the cadence BEFORE persisting: PersistNow is also
+                    // the shutdown path and takes no timestamp - without this
+                    // the condition stays true and the day total would be
+                    // UPSERTed EVERY tick (a WAL write every 10 s, ~35 MB/day)
+                    // - exactly the write amplification the floor exists to
+                    // prevent).
+                    _lastPersistUtc = nowUtc;
                     PersistNow();
                 }
             }
