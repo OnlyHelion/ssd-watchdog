@@ -76,7 +76,8 @@ internal static class WearMath
             PendingSectors: FindRawValue(snapshot, 197),
             UncorrectableSectors: FindRawValue(snapshot, 198),
             SpareAvailablePercent: snapshot.SpareAvailablePercent,
-            ModelName: snapshot.ModelName);
+            ModelName: snapshot.ModelName,
+            Protocol: snapshot.Protocol);
     }
 
     /// <summary>Decimal terabyte (10^12 bytes) - TBW ratings are decimal, per the ledger.</summary>
