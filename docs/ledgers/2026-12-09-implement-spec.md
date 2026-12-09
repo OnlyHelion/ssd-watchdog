@@ -10,3 +10,10 @@
 - Env facts: no .NET SDK installed (winget `Microsoft.DotNet.SDK.10`); repo PUBLIC but nothing pushed to remote yet; gh authenticated as OnlyHelion.
 
 ## Entries (appended by coordinator per merge; implementer reports carry them as text)
+
+## Ticket #2 - tray app shell (implementer)
+- Landed on ticket/2: .NET 10 WPF solution (src/SsdWatchdog -> ssd-watchdog.exe, self-contained single-file win-x64; tests/SsdWatchdog.Tests xunit 7/7), Hardcodet.NotifyIcon.Wpf 2.0.1 tray (left-click opens window; right-click Open/Exit; window close hides), Simple-view placeholder "All clear - watching your drives." echoing prototype S2 on the A1 dark skin; MIT license, README, CI workflow, dependabot config, issue/PR templates, CodeQL workflow.
+- Measurements: install = single exe 66.2 MB (ADR 50-90 MB ok); resident RAM ~209 MB WS / ~141 MB private - ABOVE the ADR 60-100 MB estimate; revisit estimate or trim WPF surface in later tickets.
+- Repo: main pushed (docs + CodeQL baseline commit 0c05580); branch protection on main (admin bypass; no force-push/delete); Dependabot alerts on; CodeQL via workflow because default-setup API 404s; dependabot.yml/CI/templates deferred to main at the integration merge.
+- Checks: build 0 errors, test 7/7, publish + launch + UIA verify OK; process terminated. Zero network APIs in source (no telemetry).
+- Next-ticket risks: RAM over ADR estimate; tray click not machine-simulated; CI unexercised until first push/PR on main; Win10 22H2 untested.
