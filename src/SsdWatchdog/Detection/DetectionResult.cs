@@ -6,8 +6,11 @@ public enum DriveState
     /// <summary>Nothing unusual detected on this drive.</summary>
     Healthy,
 
-    /// <summary>An active anomaly incident affects this drive.</summary>
+    /// <summary>An active anomaly incident affects this drive (generic rules, amber).</summary>
     WritingTooMuch,
+
+    /// <summary>An active Signature-confirmed incident affects this drive (red, ticket #4).</summary>
+    KnownProblem,
 }
 
 /// <summary>Snapshot of one drive's status, emitted with every engine result.</summary>
@@ -25,6 +28,12 @@ public enum IncidentRule
 
     /// <summary>A process exceeded its per-process daily budget (rolling 24 hours).</summary>
     DailyBudgetExceeded,
+
+    /// <summary>
+    /// A runaway writer was matched to a Signature (ticket #4): the problem is
+    /// named, the fix is known, and the Simple view shows it in red.
+    /// </summary>
+    SignatureMatch,
 }
 
 /// <summary>
@@ -50,12 +59,75 @@ public sealed record Incident(
 /// "Notify once about this incident." Emitted exactly once per incident - at
 /// incident creation. The toast layer is the only consumer; defense-in-depth
 /// dedup at the toast layer uses <see cref="Incident.Id"/>.
+///
+/// For Signature-confirmed incidents (ticket #4) the alert carries the match
+/// so the toast can name the bug and its one fix action.
 /// </summary>
-public sealed record AnomalyAlert(Incident Incident);
+/// <param name="Incident">The incident being announced.</param>
+/// <param name="Signature">The Signature match behind the incident, when it is Signature-confirmed.</param>
+public sealed record AnomalyAlert(Incident Incident, SignatureMatch? Signature = null);
+
+/// <summary>
+/// A Runaway writer matched to a Signature (ticket #4): the problem is named
+/// and comes with exactly one clear fix action. Plain-language strings are
+/// curated in the Signature feed; the copy seam shapes them for toast and view.
+/// </summary>
+public sealed record SignatureMatch(
+    /// <summary>Stable Signature id from the feed.</summary>
+    string SignatureId,
+
+    /// <summary>The id of the incident this match raised ("signature-match:&lt;process&gt;").</summary>
+    string IncidentId,
+
+    /// <summary>Plain-language name of the affected software (e.g. "NVIDIA graphics driver").</summary>
+    string Software,
+
+    /// <summary>Whether the vendor confirmed the bug (wording differs for report-based Signatures).</summary>
+    bool VendorConfirmed,
+
+    /// <summary>The one clear fix action, in plain language (version numbers allowed here).</summary>
+    string FixAction,
+
+    /// <summary>The runaway writer process that triggered the match.</summary>
+    string Process,
+
+    /// <summary>The drive affected, when known.</summary>
+    string? Drive);
+
+/// <summary>
+/// One Exposure-scan finding (ticket #4): installed software whose version
+/// falls inside a Signature's affected range. Emitted BEFORE any runaway write
+/// is observed - the early warning.
+/// </summary>
+public sealed record ExposureResult(
+    /// <summary>Stable Signature id from the feed.</summary>
+    string SignatureId,
+
+    /// <summary>Plain-language name of the affected software (from the Signature).</summary>
+    string Software,
+
+    /// <summary>Whether the vendor confirmed the bug (wording differs for report-based Signatures).</summary>
+    bool VendorConfirmed,
+
+    /// <summary>The installed software's display name as the scanner reported it.</summary>
+    string InstalledAs,
+
+    /// <summary>The installed version string that matched.</summary>
+    string Version,
+
+    /// <summary>The one clear fix action, in plain language (version numbers allowed here).</summary>
+    string FixAction);
 
 /// <summary>Everything the Detection Engine emits for one observation tick.</summary>
 public sealed record DetectionResult(
     DateTimeOffset Timestamp,
     IReadOnlyList<Incident> NewIncidents,
     IReadOnlyList<AnomalyAlert> Alerts,
-    IReadOnlyList<DriveStatus> DriveStatuses);
+    IReadOnlyList<DriveStatus> DriveStatuses)
+{
+    /// <summary>Signature-confirmed matches raised this tick (ticket #4).</summary>
+    public IReadOnlyList<SignatureMatch> SignatureMatches { get; init; } = [];
+
+    /// <summary>Current Exposure-scan findings (ticket #4): installed versions inside affected ranges.</summary>
+    public IReadOnlyList<ExposureResult> Exposures { get; init; } = [];
+}
