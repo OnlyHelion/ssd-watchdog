@@ -293,4 +293,119 @@ public class ConfigFileTests : IDisposable
         Assert.Equal(TimeSpan.FromMinutes(10), config.Persistence.RollupFlushInterval);
         Assert.Equal(730, config.Persistence.DriveDayRetentionDays);
     }
+
+    // ---------- view section (ticket #8: the Simple/Advanced choice survives restarts) ----------
+
+    [Fact]
+    public void ViewDefaultsAreMadeExplicitOnFirstRun()
+    {
+        ConfigFile.Load(ConfigPath);
+
+        // The admin sees the view-mode knob explicitly, like every other default.
+        string json = File.ReadAllText(ConfigPath);
+        Assert.Contains("\"view\"", json);
+        Assert.Contains("\"mode\": \"simple\"", json);
+
+        Assert.Equal(ViewMode.Simple, ConfigFile.Load(ConfigPath).View.Mode);
+    }
+
+    [Fact]
+    public void ViewModeLoadsFromTheFile()
+    {
+        WriteConfig("""
+        {
+          "view": { "mode": "advanced" }
+        }
+        """);
+
+        Assert.Equal(ViewMode.Advanced, ConfigFile.Load(ConfigPath).View.Mode);
+    }
+
+    [Fact]
+    public void MissingOrInvalidViewModeFallsBackToSimple()
+    {
+        // Missing section: the default wins.
+        WriteConfig("""
+        {
+          "detection": { "idleRateMBPerSecond": 2 }
+        }
+        """);
+        Assert.Equal(ViewMode.Simple, ConfigFile.Load(ConfigPath).View.Mode);
+
+        // Invalid value: the default wins, the rest of the file still applies.
+        WriteConfig("""
+        {
+          "view": { "mode": "banana" },
+          "detection": { "idleRateMBPerSecond": 2 }
+        }
+        """);
+        var config = ConfigFile.Load(ConfigPath);
+        Assert.Equal(ViewMode.Simple, config.View.Mode);
+        Assert.Equal(2_000_000, config.Detection.IdleWriteRateThresholdBytesPerSecond);
+    }
+
+    [Fact]
+    public void ViewModeIsCaseInsensitive()
+    {
+        WriteConfig("""
+        {
+          "view": { "mode": "Advanced" }
+        }
+        """);
+
+        Assert.Equal(ViewMode.Advanced, ConfigFile.Load(ConfigPath).View.Mode);
+    }
+
+    [Fact]
+    public void SaveViewModePatchesTheFileAdditivelyAndSurvivesRestart()
+    {
+        // A hand-edited file: non-default values, an unknown (future) key, comments.
+        WriteConfig("""
+        {
+          // the admin's tuned threshold
+          "detection": { "idleRateMBPerSecond": 2 },
+          "someFutureKey": { "enabled": true },
+          "view": { "mode": "simple" }
+        }
+        """);
+
+        Assert.True(ConfigFile.SaveViewMode(ViewMode.Advanced, ConfigPath));
+
+        // The choice round-trips through the file...
+        Assert.Equal(ViewMode.Advanced, ConfigFile.Load(ConfigPath).View.Mode);
+
+        // ...and every other section/key survived the patch (additive only).
+        string json = File.ReadAllText(ConfigPath);
+        Assert.Contains("\"idleRateMBPerSecond\": 2", json);
+        Assert.Contains("\"enabled\": true", json);
+        Assert.Equal(2_000_000, ConfigFile.Load(ConfigPath).Detection.IdleWriteRateThresholdBytesPerSecond);
+
+        // Switching back works too.
+        Assert.True(ConfigFile.SaveViewMode(ViewMode.Simple, ConfigPath));
+        Assert.Equal(ViewMode.Simple, ConfigFile.Load(ConfigPath).View.Mode);
+    }
+
+    [Fact]
+    public void SaveViewModeOnFirstRunWritesTheFileWithTheMode()
+    {
+        Assert.False(File.Exists(ConfigPath));
+
+        Assert.True(ConfigFile.SaveViewMode(ViewMode.Advanced, ConfigPath));
+
+        Assert.Equal(ViewMode.Advanced, ConfigFile.Load(ConfigPath).View.Mode);
+    }
+
+    [Fact]
+    public void SaveViewModeNeverOverwritesAMalformedFile()
+    {
+        // The broken file stays the admin's to fix (the file's standing rule);
+        // the save degrades to "not persisted" instead.
+        WriteConfig("{ this is not json");
+        string before = File.ReadAllText(ConfigPath);
+
+        Assert.False(ConfigFile.SaveViewMode(ViewMode.Advanced, ConfigPath));
+
+        Assert.Equal(before, File.ReadAllText(ConfigPath));
+        Assert.Equal(ViewMode.Simple, ConfigFile.Load(ConfigPath).View.Mode); // defaults still load
+    }
 }
