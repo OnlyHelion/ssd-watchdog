@@ -2,6 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:loc="clr-namespace:SsdWatchdog"
+        xmlns:upd="clr-namespace:SsdWatchdog.Updates"
         Title="SSD Watchdog"
         Width="780" Height="540"
         MinWidth="620" MinHeight="420"
@@ -19,6 +20,7 @@
     -->
     <Grid Margin="28,24,28,20">
         <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
@@ -58,8 +60,28 @@
             </StackPanel>
         </Border>
 
+        <!-- Update notice (ticket 9): visible only when a newer release was found,
+             or when the user checked for updates explicitly and is up to date.
+             Silent otherwise - the release check never nags. -->
+        <Border x:Name="UpdateNoticePanel" Grid.Row="2"
+                Visibility="Collapsed"
+                Background="{StaticResource CardBackgroundBrush}"
+                BorderBrush="{StaticResource CardBorderBrush}"
+                BorderThickness="1" CornerRadius="12"
+                Padding="16,12" Margin="0,0,0,12">
+            <StackPanel Orientation="Horizontal">
+                <TextBlock x:Name="UpdateNoticeText"
+                           TextWrapping="Wrap" VerticalAlignment="Center" />
+                <Button x:Name="UpdateNoticeButton"
+                        Content="{x:Static upd:UpdateCopy.ViewReleaseButton}"
+                        Style="{StaticResource GhostToggleStyle}"
+                        Margin="12,0,0,0" VerticalAlignment="Center"
+                        Click="UpdateNoticeButton_Click" />
+            </StackPanel>
+        </Border>
+
         <!-- Content: Simple panel (placeholder) / Advanced panel (later ticket) -->
-        <Grid Grid.Row="2">
+        <Grid Grid.Row="3">
             <StackPanel x:Name="SimplePanel" VerticalAlignment="Top">
                 <TextBlock Text="{x:Static loc:SimpleViewPlaceholder.Detail}"
                            TextWrapping="Wrap" Margin="2,4"
@@ -83,7 +105,7 @@
         </Grid>
 
         <!-- Footer: privacy stance in plain language -->
-        <TextBlock Grid.Row="3"
+        <TextBlock Grid.Row="4"
                    Text="{x:Static loc:SimpleViewPlaceholder.FooterLine}"
                    FontSize="12.5" Margin="0,18,0,0"
                    Foreground="{StaticResource MutedTextBrush}" />
