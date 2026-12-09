@@ -1,0 +1,117 @@
+{
+  "feedVersion": 1,
+  "signatures": [
+    {
+      "id": "nvidia-nvlog-rewrite",
+      "software": "NVIDIA graphics driver",
+      "problem": "The NVIDIA Display Container service rewrites its log file instead of appending to it, writing gigabytes per hour while the PC is idle.",
+      "confidence": "vendorConfirmed",
+      "processes": [ "NVDisplay.Container" ],
+      "requireArtifactEvidence": false,
+      "artifacts": [
+        "%ProgramData%\\NVIDIA Corporation\\nvtopps\\nct\\nvlog.nvlgstg"
+      ],
+      "observedRates": "About 3 GB per hour measured by one user; up to about 30 GB per hour estimated on 621.24.",
+      "affectedVersions": [
+        {
+          "min": "621.14",
+          "max": "621.24",
+          "minInclusive": true,
+          "maxInclusive": true
+        }
+      ],
+      "versionNames": [ "NVIDIA Graphics Driver", "NVIDIA GeForce" ],
+      "fix": {
+        "version": "621.40",
+        "action": "Update your NVIDIA driver to 621.40 or newer."
+      },
+      "sources": [
+        "https://nvidia.custhelp.com/app/answers/detail/a_id/5940",
+        "https://www.techspot.com/news/114618-nvidia-latest-drivers-may-wearing-out-ssd-tens.html"
+      ]
+    },
+    {
+      "id": "amd-atieclxx-eeudumps",
+      "software": "AMD graphics software",
+      "problem": "The AMD External Events Utility writes continuously while the PC is idle, copying its own program file to a system directory about once a second.",
+      "confidence": "vendorConfirmed",
+      "processes": [ "atieclxx" ],
+      "requireArtifactEvidence": false,
+      "artifacts": [
+        "C:\\Windows\\System32\\AMD\\EEUDumps"
+      ],
+      "observedRates": "About 0.3-5 MB per second while idle (roughly 26-432 GB per day); one user measured 19.5 GB in 12 hours.",
+      "affectedVersions": [
+        {
+          "floatPrefix": "26.10."
+        },
+        {
+          "min": "32.0.32015.7029",
+          "max": "32.0.32015.12012",
+          "minInclusive": true,
+          "maxInclusive": true
+        },
+        {
+          "min": "32.0.21045.16010",
+          "max": "32.0.21045.16010",
+          "minInclusive": true,
+          "maxInclusive": true
+        }
+      ],
+      "versionNames": [ "AMD Software", "AMD Radeon" ],
+      "fix": {
+        "action": "Update AMD Software (Adrenalin) to the latest version: 26.11.1 or newer fixes RX 7000 and newer graphics cards, 26.12.1 fixes older cards."
+      },
+      "sources": [
+        "https://www.amd.com/en/resources/support-articles/faqs/PA-365.html",
+        "https://www.amd.com/en/resources/support-articles/release-notes/RN-RAD-WIN-26-11-1.html",
+        "https://github.com/candygoogy/atieclxx-fix"
+      ]
+    },
+    {
+      "id": "razer-rzappengine-logging",
+      "software": "Razer audio app",
+      "problem": "Razer's audio software writes continuously in the background, even while the PC is idle.",
+      "confidence": "reportBased",
+      "processes": [ "rzappengine" ],
+      "requireArtifactEvidence": false,
+      "artifacts": [
+        "%LOCALAPPDATA%\\Razer",
+        "C:\\ProgramData\\Razer"
+      ],
+      "observedRates": "About 0.6-1 MB per second nonstop; one user measured 3.2 GB of writes in about two hours.",
+      "affectedVersions": [],
+      "versionNames": [],
+      "fix": {
+        "action": "Update the Razer audio app to the latest version, or close it if the writing continues."
+      },
+      "sources": [
+        "https://www.reddit.com/r/razer/comments/1y3hy35/rzappengineexe_71_surround_sound_is_constantly/",
+        "https://wccftech.com/razer-audio-utility-wearing-down-ssds-3-2gb-io-write-bytes"
+      ]
+    },
+    {
+      "id": "adobe-acrobat-browser-extension",
+      "software": "Adobe Acrobat browser extension",
+      "problem": "The Adobe Acrobat browser extension keeps rewriting its background files, writing hundreds of gigabytes over days even with the browser closed.",
+      "confidence": "reportBased",
+      "processes": [ "chrome" ],
+      "requireArtifactEvidence": true,
+      "artifacts": [
+        "%LOCALAPPDATA%\\Google\\Chrome\\User Data\\*\\Local Extension Settings\\efaidnbmnnibpcajpcglclefindmkaj",
+        "%LOCALAPPDATA%\\Microsoft\\Edge\\User Data\\*\\Local Extension Settings\\efaidnbmnnibpcajpcglclefindmkaj"
+      ],
+      "observedRates": "One user measured over 300 GB of write activity in about three days; an earlier report describes 4 MB log files constantly regenerating until disks fill.",
+      "affectedVersions": [],
+      "versionNames": [],
+      "fix": {
+        "action": "Disable or remove the Adobe Acrobat extension in your browser."
+      },
+      "sources": [
+        "https://www.reddit.com/r/pcmasterrace/comments/1y4d4y2/psa_an_idle_chrome_extension_wrote_300_gb_to_my/",
+        "https://community.adobe.com/questions-9/acrobat-chrome-extension-filling-disk-with-logs-1562002",
+        "https://chromewebstore.google.com/detail/adobe-acrobat-pdf-edit-co/efaidnbmnnibpcajpcglclefindmkaj"
+      ]
+    }
+  ]
+}

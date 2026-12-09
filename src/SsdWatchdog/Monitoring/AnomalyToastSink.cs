@@ -43,9 +43,19 @@ public sealed class AnomalyToastSink : IAlertSink
         var incident = alert.Incident;
         string tag = SimpleViewCopy.ToastTag(incident);
 
-        var builder = new ToastContentBuilder()
-            .AddText(SimpleViewCopy.ToastHeadline(incident))
-            .AddText(SimpleViewCopy.ToastBody(incident, _dailyBudgetBytes));
+        var builder = new ToastContentBuilder();
+        if (alert.Signature is { } signature)
+        {
+            // Signature-confirmed (ticket #4): name the bug and give its one
+            // fix action - the toast is immediate, exactly once per incident.
+            builder.AddText(SimpleViewCopy.SignatureToastHeadline(signature));
+            builder.AddText(SimpleViewCopy.SignatureToastBody(signature));
+        }
+        else
+        {
+            builder.AddText(SimpleViewCopy.ToastHeadline(incident));
+            builder.AddText(SimpleViewCopy.ToastBody(incident, _dailyBudgetBytes));
+        }
 
         builder.Show(toast =>
         {

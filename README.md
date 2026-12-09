@@ -2,7 +2,7 @@
 
 Watches what writes to your SSDs and tells you, in plain language, whether something is wrong. Free, MIT-licensed, open source. Zero telemetry: every byte stays on your machine.
 
-> Status: early development (v1). The core detection loop is wired: live per-drive write-rate sampling, idle-aware anomaly detection, and a plain-language toast when something is writing too much. The install and update experience is already in place.
+> Status: early development (v1). The core detection loop is wired: live per-drive write-rate sampling, idle-aware anomaly detection, and a plain-language toast when something is writing too much. Known runaway writers are matched against a curated [signature feed](signatures/): named problems with one fix action each, plus an early warning that checks installed versions before any runaway write starts. The install and update experience is already in place.
 
 ## Install
 
@@ -25,6 +25,7 @@ A winget package (`OnlyHelion.SSDWatchdog`) is prepared under [manifests/](manif
 - Closing the main window only hides it - the watchdog keeps watching. Use **Exit** in the tray menu to quit.
 - The window opens with the **Simple view**: one calm verdict and one row per drive ("Healthy" / "Writing too much"), updated live. The **Advanced** toggle (top-right) reveals the power-user dashboard in a later update.
 - If something writes excessively while your PC is idle - or a single program writes far more than usual in a day - SSD Watchdog tells you here and raises one notification naming the biggest writer.
+- If the writer is a **known problem** (a graphics-driver bug, a reported software defect), SSD Watchdog names it and shows the one thing to do about it - and an **early warning** checks your installed drivers and apps against known affected versions, so you hear about it before any excessive writing starts. The list of known problems is community-curated; see [signatures/](signatures/) to propose one.
 - **Check for updates** asks GitHub whether a newer version exists and shows a notice in the window when there is one. The app never updates itself - downloading a new version is always your choice, from the Releases page.
 
 ## Requirements
