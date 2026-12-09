@@ -341,7 +341,7 @@ public class DetectionEngineTests
     {
         var config = new DetectionConfig
         {
-            AllowlistedProcesses = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "chrome.exe" },
+            Allowlist = [new AllowlistEntry("chrome.exe")],
         };
         var h = new EngineHarness(config);
         var processes = new[]
@@ -357,11 +357,34 @@ public class DetectionEngineTests
     }
 
     [Fact]
+    public void AllowlistEntryMatchesInstanceNamesWithDedupSuffixes()
+    {
+        // PDH reports duplicate instances as "chrome", "chrome#1", ...; an
+        // allowlist entry for the base name must cover every instance.
+        var config = new DetectionConfig
+        {
+            Allowlist = [new AllowlistEntry("chrome")],
+        };
+        var h = new EngineHarness(config);
+        var processes = new[]
+        {
+            new ProcessWriteRate("chrome#1", 5_000_000), // allowlisted - ignored
+            new ProcessWriteRate("chrome#2", 4_000_000), // allowlisted - ignored
+            new ProcessWriteRate("agent.exe", 100_000),
+        };
+        var drives = new[] { new DriveWriteRate("C:", OneMBps) };
+
+        h.RunTicks(61, processes, drives);
+
+        Assert.Equal("agent.exe", Assert.Single(h.AllIncidents).TopWriterProcess);
+    }
+
+    [Fact]
     public void AllowlistedProcessesNeverExceedBudget()
     {
         var config = new DetectionConfig
         {
-            AllowlistedProcesses = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "backup.exe" },
+            Allowlist = [new AllowlistEntry("backup.exe")],
         };
         var h = new EngineHarness(config);
         var processes = new[] { new ProcessWriteRate("backup.exe", 100_000_000) };
@@ -370,6 +393,70 @@ public class DetectionEngineTests
         h.RunTicks(30, processes, step: step); // ~174 GB of writes - allowlisted, ignored
 
         Assert.Empty(h.AllIncidents);
+    }
+
+    // ---------- Slice 6b: allowlist path verification at the seam (ticket #7) ----------
+
+    [Fact]
+    public void PathBearingEntrySuppressesWhenTheResolvedPathMatches()
+    {
+        var config = new DetectionConfig
+        {
+            Allowlist = [new AllowlistEntry("chrome", Path: @"C:\Program Files\Google\Chrome\Application\chrome.exe")],
+        };
+        var h = new EngineHarness(config);
+        var processes = new[]
+        {
+            // Same executable (casing differs), reported under a dedup suffix.
+            new ProcessWriteRate("chrome#1", 5_000_000, @"c:\program files\google\chrome\application\chrome.exe"),
+            new ProcessWriteRate("agent.exe", 100_000),
+        };
+        var drives = new[] { new DriveWriteRate("C:", OneMBps) };
+
+        h.RunTicks(61, processes, drives);
+
+        Assert.Equal("agent.exe", Assert.Single(h.AllIncidents).TopWriterProcess);
+    }
+
+    [Fact]
+    public void PathBearingEntryDoesNotSuppressADifferentExecutableWearingTheName()
+    {
+        // Name spoofing: the instance name matches, the image path does not.
+        var config = new DetectionConfig
+        {
+            Allowlist = [new AllowlistEntry("chrome", Path: @"C:\Program Files\Google\Chrome\Application\chrome.exe")],
+        };
+        var h = new EngineHarness(config);
+        var processes = new[]
+        {
+            new ProcessWriteRate("chrome#1", 5_000_000, @"C:\Users\someone\Downloads\chrome.exe"),
+        };
+        var drives = new[] { new DriveWriteRate("C:", OneMBps) };
+
+        h.RunTicks(61, processes, drives);
+
+        Assert.Equal("chrome#1", Assert.Single(h.AllIncidents).TopWriterProcess);
+    }
+
+    [Fact]
+    public void PathBearingEntryDoesNotSuppressWhenThePathCannotBeResolved()
+    {
+        // Conservative: without a resolvable path the entry cannot be verified,
+        // so a real problem surfaces rather than hiding behind the name.
+        var config = new DetectionConfig
+        {
+            Allowlist = [new AllowlistEntry("chrome", Path: @"C:\Program Files\Google\Chrome\Application\chrome.exe")],
+        };
+        var h = new EngineHarness(config);
+        var processes = new[]
+        {
+            new ProcessWriteRate("chrome#1", 5_000_000), // no image path reported
+        };
+        var drives = new[] { new DriveWriteRate("C:", OneMBps) };
+
+        h.RunTicks(61, processes, drives);
+
+        Assert.Equal("chrome#1", Assert.Single(h.AllIncidents).TopWriterProcess);
     }
 
     // ---------- Slice 7: Simple-view drive status mapping ----------
