@@ -1,0 +1,37 @@
+{
+  "note": "Curated SSD endurance (TBW) ratings for SSD Watchdog. TBW is a warranty threshold, not a failure point - drives routinely survive well past it (see docs/research/ssd-driver-write-wear.md section 3.2). Seeded from the research report's vendor datasheet/product-brief sources. Add or correct models via pull request - the same curation model as Signatures. Never invent a rating: an unmatched model takes the honest 'rating unknown' path.",
+  "entries": [
+    {
+      "modelPattern": "990 PRO",
+      "warrantyYears": 5,
+      "source": "Samsung 990 PRO datasheet rev 2.0 (download.semiconductor.samsung.com); docs/research/ssd-driver-write-wear.md section 3.2",
+      "bands": [
+        { "atOrBelowGb": 1000, "tbw": 600 },
+        { "atOrBelowGb": 2000, "tbw": 1200 },
+        { "atOrBelowGb": 4000, "tbw": 2400 }
+      ]
+    },
+    {
+      "modelPattern": "SN580",
+      "warrantyYears": 5,
+      "source": "WD Blue SN580 product brief (documents.sandisk.com), JEDEC client workload JESD219; docs/research/ssd-driver-write-wear.md section 3.2",
+      "bands": [
+        { "atOrBelowGb": 250, "tbw": 150 },
+        { "atOrBelowGb": 500, "tbw": 300 },
+        { "atOrBelowGb": 1000, "tbw": 600 },
+        { "atOrBelowGb": 2000, "tbw": 900 }
+      ]
+    },
+    {
+      "modelPattern": "Crucial P3",
+      "warrantyYears": 5,
+      "source": "PCWorld / TechPowerUp SSD database / PCPartPicker (secondary sources); docs/research/ssd-driver-write-wear.md section 3.2",
+      "bands": [
+        { "atOrBelowGb": 500, "tbw": 110 },
+        { "atOrBelowGb": 1000, "tbw": 220 },
+        { "atOrBelowGb": 2000, "tbw": 440 },
+        { "atOrBelowGb": 4000, "tbw": 800 }
+      ]
+    }
+  ]
+}
