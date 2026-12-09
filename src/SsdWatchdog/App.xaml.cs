@@ -136,8 +136,10 @@ public partial class App : Application
         // %LOCALAPPDATA%\SSD Watchdog, and the app's own writes measured with
         // the same counters it watches. Everything here is optional: if the
         // database cannot be opened, history degrades to nothing and the
-        // watchdog keeps watching. Ticket #5's SMART sampler (when merged)
-        // feeds the same store through IRollupStore.RecordSmartHourly.
+        // watchdog keeps watching. The smart_hourly ingestion seam is ready
+        // (IRollupStore.RecordSmartHourly); ticket #5's SMART sampler feeds
+        // the engine's wear seam only today - wiring its hourly samples here
+        // is the documented follow-up.
         var persistenceConfig = PersistenceConfig.Defaults;
         try
         {
