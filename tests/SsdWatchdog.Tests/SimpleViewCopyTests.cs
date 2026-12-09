@@ -1,0 +1,165 @@
+using SsdWatchdog.Detection;
+
+namespace SsdWatchdog.Tests;
+
+/// <summary>
+/// Tests for the Simple view + toast copy (ticket 2's copy-seam convention,
+/// extended by ticket 3): assert the words a user would read - plain language,
+/// no jargon, no false alarm when nothing is wrong.
+/// </summary>
+public class SimpleViewCopyTests
+{
+    private static Incident DriveIncident(string topWriter = "chrome.exe") => new(
+        Id: "sustained-idle-write:C:",
+        Rule: IncidentRule.SustainedIdleWrite,
+        Subject: "C:",
+        Drive: "C:",
+        TopWriterProcess: topWriter,
+        StartedAt: DateTimeOffset.UnixEpoch);
+
+    private static Incident BudgetIncident(string process = "backup.exe") => new(
+        Id: "daily-budget:backup.exe",
+        Rule: IncidentRule.DailyBudgetExceeded,
+        Subject: process,
+        Drive: null,
+        TopWriterProcess: process,
+        StartedAt: DateTimeOffset.UnixEpoch);
+
+    // ---------- verdicts ----------
+
+    [Fact]
+    public void AllClearVerdictIsCalmAndSaysTheAppIsWatching()
+    {
+        Assert.StartsWith("All clear", SimpleViewCopy.AllClearVerdict);
+        Assert.Contains("watching your drives", SimpleViewCopy.AllClearVerdict, StringComparison.OrdinalIgnoreCase);
+
+        string[] alarmWords = ["wrong", "warning", "danger", "error", "problem", "alert", "urgent"];
+        foreach (var word in alarmWords)
+        {
+            Assert.DoesNotContain(word, SimpleViewCopy.AllClearVerdict, StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    [Fact]
+    public void ProblemVerdictNamesTheAffectedDrive()
+    {
+        Assert.Equal(
+            "Something is writing a lot to your C: drive.",
+            SimpleViewCopy.ProblemVerdict(["C:"]));
+    }
+
+    [Fact]
+    public void ProblemVerdictCountsMultipleDrives()
+    {
+        Assert.Equal(
+            "Something is writing a lot to 2 of your drives.",
+            SimpleViewCopy.ProblemVerdict(["C:", "D:"]));
+    }
+
+    // ---------- per-drive rows ----------
+
+    [Fact]
+    public void StatusWordsAreExactlyTheTicketWords()
+    {
+        Assert.Equal("Healthy", SimpleViewCopy.StatusHealthy);
+        Assert.Equal("Writing too much", SimpleViewCopy.StatusWritingTooMuch);
+    }
+
+    [Fact]
+    public void HealthyHeadlineIsReassuringWithoutBeingAFalseAlarm()
+    {
+        Assert.Contains("Nothing unusual", SimpleViewCopy.HealthyHeadline, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void ProblemHeadlineIsPlainAndDirect()
+    {
+        Assert.Contains("writing", SimpleViewCopy.ProblemHeadline, StringComparison.OrdinalIgnoreCase);
+    }
+
+    // ---------- toast copy ----------
+
+    [Fact]
+    public void DriveToastNamesTheTopWriterProcess()
+    {
+        string body = SimpleViewCopy.ToastBody(DriveIncident(), DetectionConfig.Defaults.DailyBudgetBytes);
+        Assert.Contains("chrome.exe", body, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void DriveToastMentionsTheDrive()
+    {
+        string headline = SimpleViewCopy.ToastHeadline(DriveIncident());
+        Assert.Contains("C:", headline, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void DriveToastWithoutKnownWriterStaysHonest()
+    {
+        string body = SimpleViewCopy.ToastBody(
+            DriveIncident(DetectionEngine.UnknownWriter),
+            DetectionConfig.Defaults.DailyBudgetBytes);
+        Assert.DoesNotContain("Unknown", body, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("couldn't pin down", body, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void BudgetToastNamesTheProcess()
+    {
+        string headline = SimpleViewCopy.ToastHeadline(BudgetIncident());
+        Assert.Contains("backup.exe", headline, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void ToastTagIsShortAndStable()
+    {
+        // Desktop toast tag limit is 16 characters; same incident -> same tag
+        // (so a re-shown toast replaces instead of stacking).
+        var tag = SimpleViewCopy.ToastTag(DriveIncident());
+        Assert.InRange(tag.Length, 1, 16);
+        Assert.Equal(tag, SimpleViewCopy.ToastTag(DriveIncident()));
+        Assert.NotEqual(tag, SimpleViewCopy.ToastTag(BudgetIncident()));
+    }
+
+    // ---------- plain-language rules over all copy ----------
+
+    [Fact]
+    public void AllUserVisibleCopyIsFreeOfJargon()
+    {
+        // Spec's Simple-view plain-language rule, extended to toast copy.
+        string[] jargon =
+        [
+            "TBW", "Signature", "idle write rate", "idle rate", "SMART", "smartctl",
+            "PDH", "ETW", "anomaly", "anomalies", "threshold", "telemetry", "rollup",
+            "incident", "allowlist", "Exposure scan", "budget",
+        ];
+
+        string[] allCopy =
+        [
+            SimpleViewPlaceholder.BrandName,
+            SimpleViewPlaceholder.BrandTagline,
+            SimpleViewPlaceholder.AdvancedNote,
+            SimpleViewPlaceholder.FooterLine,
+            SimpleViewCopy.AllClearVerdict,
+            SimpleViewCopy.ProblemVerdict(["C:", "D:"]),
+            SimpleViewCopy.StatusHealthy,
+            SimpleViewCopy.StatusWritingTooMuch,
+            SimpleViewCopy.HealthyHeadline,
+            SimpleViewCopy.ProblemHeadline,
+            SimpleViewCopy.GatheringNote,
+            SimpleViewCopy.UnavailableNote,
+            SimpleViewCopy.ToastHeadline(DriveIncident()),
+            SimpleViewCopy.ToastBody(DriveIncident(), DetectionConfig.Defaults.DailyBudgetBytes),
+            SimpleViewCopy.ToastHeadline(BudgetIncident()),
+            SimpleViewCopy.ToastBody(BudgetIncident(), DetectionConfig.Defaults.DailyBudgetBytes),
+        ];
+
+        foreach (var line in allCopy)
+        {
+            foreach (var term in jargon)
+            {
+                Assert.DoesNotContain(term, line, StringComparison.OrdinalIgnoreCase);
+            }
+        }
+    }
+}

@@ -11,11 +11,13 @@
         Foreground="{StaticResource PrimaryTextBrush}"
         FontFamily="Segoe UI" FontSize="14">
     <!--
-        Simple view shell (ticket 2 placeholder), echoing the S2 variant on the
-        A1 dark skin from prototype/ui-variations: calm verdict up top, muted
-        detail, honest placeholder note, plain-language footer. Copy comes from
-        SimpleViewPlaceholder (the tested copy seam) so UI and tests share one
-        source of truth.
+        Simple view (ticket 3): real per-drive status, echoing the S2 variant
+        on the A1 dark skin from prototype/ui-variations: verdict up top, one
+        card per drive (dot + letter + status word + plain headline), calm
+        plain-language footer. Copy comes from the tested copy seams
+        (SimpleViewCopy / SimpleViewPlaceholder) so UI and tests share one
+        source of truth. Semantic colours: green = healthy, amber = anomaly
+        (red is reserved for signature-confirmed problems, ticket #4).
     -->
     <Grid Margin="28,24,28,20">
         <Grid.RowDefinitions>
@@ -42,31 +44,93 @@
                     Click="AdvancedToggleButton_Click" />
         </Grid>
 
-        <!-- Verdict card: green dot + one-line verdict -->
+        <!-- Verdict card: status dot + one-line verdict (updated live) -->
         <Border Grid.Row="1"
                 Background="{StaticResource CardBackgroundBrush}"
                 BorderBrush="{StaticResource CardBorderBrush}"
                 BorderThickness="1" CornerRadius="12"
                 Padding="16,14" Margin="0,0,0,12">
             <StackPanel Orientation="Horizontal">
-                <Ellipse Width="12" Height="12"
+                <Ellipse x:Name="VerdictDot" Width="12" Height="12"
                          Fill="{StaticResource HealthyBrush}"
                          VerticalAlignment="Center" />
-                <TextBlock Text="{x:Static loc:SimpleViewPlaceholder.Verdict}"
+                <TextBlock x:Name="VerdictText"
+                           Text="{x:Static loc:SimpleViewCopy.AllClearVerdict}"
                            FontSize="14.5" FontWeight="Bold"
                            Margin="10,0,0,0" VerticalAlignment="Center" />
             </StackPanel>
         </Border>
 
-        <!-- Content: Simple panel (placeholder) / Advanced panel (later ticket) -->
+        <!-- Content: Simple panel (drive rows) / Advanced panel (later ticket) -->
         <Grid Grid.Row="2">
             <StackPanel x:Name="SimplePanel" VerticalAlignment="Top">
-                <TextBlock Text="{x:Static loc:SimpleViewPlaceholder.Detail}"
-                           TextWrapping="Wrap" Margin="2,4"
-                           Foreground="{StaticResource MutedTextBrush}" />
-                <TextBlock Text="{x:Static loc:SimpleViewPlaceholder.PerDriveNote}"
-                           FontSize="12.5" Opacity="0.85"
-                           Margin="2,14,2,2"
+                <ItemsControl x:Name="DriveList">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border Background="{StaticResource CardBackgroundBrush}"
+                                    BorderThickness="1" CornerRadius="12"
+                                    Padding="16,14" Margin="0,0,0,10"
+                                    AutomationProperties.Name="{Binding AutomationName}">
+                                <Border.Style>
+                                    <Style TargetType="Border">
+                                        <Setter Property="BorderBrush" Value="{StaticResource CardBorderBrush}" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsProblem}" Value="True">
+                                                <Setter Property="BorderBrush" Value="{StaticResource AmberBorderBrush}" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Border.Style>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Ellipse Grid.Column="0" Width="12" Height="12"
+                                             VerticalAlignment="Top" Margin="0,5,12,0">
+                                        <Ellipse.Style>
+                                            <Style TargetType="Ellipse">
+                                                <Setter Property="Fill" Value="{StaticResource HealthyBrush}" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsProblem}" Value="True">
+                                                        <Setter Property="Fill" Value="{StaticResource AmberBrush}" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Ellipse.Style>
+                                    </Ellipse>
+                                    <StackPanel Grid.Column="1">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="{Binding Drive}"
+                                                       FontSize="14.5" FontWeight="Bold" />
+                                            <TextBlock Text="{Binding StatusText}"
+                                                       FontSize="12" FontWeight="Bold"
+                                                       Margin="12,0,0,0" VerticalAlignment="Center">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Setter Property="Foreground" Value="{StaticResource HealthyBrush}" />
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding IsProblem}" Value="True">
+                                                                <Setter Property="Foreground" Value="{StaticResource AmberBrush}" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+                                        </StackPanel>
+                                        <TextBlock Text="{Binding Headline}"
+                                                   FontSize="12.5" Margin="0,4,0,0"
+                                                   TextWrapping="Wrap"
+                                                   Foreground="{StaticResource MutedTextBrush}" />
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <TextBlock x:Name="DriveNote"
+                           Text="{x:Static loc:SimpleViewCopy.GatheringNote}"
+                           FontSize="12.5" Margin="2,6" TextWrapping="Wrap"
                            Foreground="{StaticResource MutedTextBrush}" />
             </StackPanel>
             <Border x:Name="AdvancedPanel"

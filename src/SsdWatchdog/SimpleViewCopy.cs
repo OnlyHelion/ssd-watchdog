@@ -1,0 +1,85 @@
+using SsdWatchdog.Detection;
+
+namespace SsdWatchdog;
+
+/// <summary>
+/// Plain-language copy for the Simple view and the anomaly toast (ticket 3).
+///
+/// Pure module: no WPF, no I/O, no state - unit-tested at the copy seam (the
+/// ticket 2 convention). The plain-language rules stay: no jargon ("TBW",
+/// "Signature", "incident", "threshold", "anomaly", ...), no false alarm when
+/// nothing is wrong, calm tone. The winning look is the S2 variant on the A1
+/// dark skin from prototype/ui-variations (design source of truth - never
+/// merged).
+/// </summary>
+public static class SimpleViewCopy
+{
+    /// <summary>The one-line verdict when nothing is wrong.</summary>
+    public const string AllClearVerdict = "All clear - watching your drives.";
+
+    /// <summary>The verdict when at least one drive is writing excessively.</summary>
+    public static string ProblemVerdict(IReadOnlyList<string> affectedDrives) => affectedDrives.Count switch
+    {
+        1 => $"Something is writing a lot to your {affectedDrives[0]} drive.",
+        _ => $"Something is writing a lot to {affectedDrives.Count} of your drives.",
+    };
+
+    /// <summary>Per-drive status words (ticket 3's exact words).</summary>
+    public const string StatusHealthy = "Healthy";
+    public const string StatusWritingTooMuch = "Writing too much";
+
+    /// <summary>Plain headline under a healthy drive row.</summary>
+    public const string HealthyHeadline = "Nothing unusual detected on this drive.";
+
+    /// <summary>Plain headline under a drive that is writing excessively.</summary>
+    public const string ProblemHeadline = "Something keeps writing far more than it should to this drive.";
+
+    /// <summary>Shown while the first samples are still being gathered.</summary>
+    public const string GatheringNote = "Gathering information about your drives...";
+
+    /// <summary>Shown when drive activity cannot be read on this PC.</summary>
+    public const string UnavailableNote = "Drive activity can't be read on this PC.";
+
+    /// <summary>First toast line: what is happening, in plain language.</summary>
+    public static string ToastHeadline(Incident incident) => incident.Rule switch
+    {
+        IncidentRule.SustainedIdleWrite => incident.Drive is null
+            ? "Something is writing a lot while your PC was idle."
+            : $"Something is writing a lot to your {incident.Drive} drive.",
+        IncidentRule.DailyBudgetExceeded => $"{incident.Subject} has written more than its usual amount today.",
+        _ => "Something unusual is writing to your drives.",
+    };
+
+    /// <summary>Second toast line: who is behind it (or an honest "don't know").</summary>
+    public static string ToastBody(Incident incident, double dailyBudgetBytes) => incident.Rule switch
+    {
+        IncidentRule.SustainedIdleWrite => incident.TopWriterProcess == DetectionEngine.UnknownWriter
+            ? "We couldn't pin down which program it was."
+            : $"The biggest writer was {incident.TopWriterProcess}.",
+        IncidentRule.DailyBudgetExceeded => $"It used more than {FormatGigabytes(dailyBudgetBytes)} in a single day.",
+        _ => "You can open SSD Watchdog to see what is happening.",
+    };
+
+    /// <summary>
+    /// Toast tag for defense-in-depth dedup (max 16 characters): stable per
+    /// incident, so a re-shown toast replaces the old one instead of stacking.
+    /// </summary>
+    public static string ToastTag(Incident incident)
+    {
+        // FNV-1a 64-bit over the incident id, rendered as 16 hex chars.
+        ulong hash = 14695981039346656037UL;
+        foreach (byte b in System.Text.Encoding.UTF8.GetBytes(incident.Id))
+        {
+            hash ^= b;
+            hash *= 1099511628211UL;
+        }
+
+        return hash.ToString("x16");
+    }
+
+    private static string FormatGigabytes(double bytes)
+    {
+        double gigabytes = bytes / 1_000_000_000;
+        return $"{gigabytes:0.#} GB";
+    }
+}

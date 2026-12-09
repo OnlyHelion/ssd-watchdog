@@ -2,7 +2,7 @@
 
 Watches what writes to your SSDs and tells you, in plain language, whether something is wrong. Free, MIT-licensed, open source. Zero telemetry: every byte stays on your machine.
 
-> Status: early development (v1). This ticket ships the tray shell with a calm "All clear" placeholder.
+> Status: early development (v1). This ticket wires the core detection loop: live per-drive write-rate sampling, idle-aware anomaly detection, and a plain-language toast when something is writing too much.
 
 ## Using the app
 
@@ -10,7 +10,8 @@ Watches what writes to your SSDs and tells you, in plain language, whether somet
 - **Left-click the tray icon** to open the main window.
 - **Right-click the tray icon** for the menu: *Open SSD Watchdog* or *Exit*.
 - Closing the main window only hides it - the watchdog keeps watching. Use **Exit** in the tray menu to quit.
-- The window opens with the **Simple view**: one calm verdict and, soon, one row per drive. The **Advanced** toggle (top-right) reveals the power-user dashboard in a later update.
+- The window opens with the **Simple view**: one calm verdict and one row per drive ("Healthy" / "Writing too much"), updated live. The **Advanced** toggle (top-right) reveals the power-user dashboard in a later update.
+- If something writes excessively while your PC is idle - or a single program writes far more than usual in a day - SSD Watchdog tells you here and raises one notification naming the biggest writer.
 
 ## Requirements
 
