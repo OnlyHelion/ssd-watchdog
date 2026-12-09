@@ -143,13 +143,13 @@ public sealed class DetectionEngine
 
                 _activeIncidents[episode.IncidentId] = new Incident(
                     episode.IncidentId,
-                    episode.Rule,
+                    episode.Kind,
                     episode.Subject,
                     episode.Drive,
                     episode.TopWriterProcess,
                     episode.OpenedUtc);
 
-                if (episode.Rule == IncidentRule.SignatureMatch)
+                if (episode.Kind == IncidentKind.SignatureMatch)
                 {
                     RestoreSignatureMatch(episode);
                 }
@@ -379,7 +379,7 @@ public sealed class DetectionEngine
                 .ThenByDescending(i => i.Id, StringComparer.Ordinal)
                 .Select(i => new IncidentEpisode(
                     i.Id,
-                    i.Rule,
+                    i.Kind,
                     i.Subject,
                     i.Drive,
                     i.TopWriterProcess,
@@ -466,7 +466,7 @@ public sealed class DetectionEngine
                 raised,
                 alerts,
                 genericId: $"sustained-idle-write:{d.Drive}",
-                genericRule: IncidentRule.SustainedIdleWrite,
+                genericKind: IncidentKind.SustainedIdleWrite,
                 genericSubject: d.Drive);
         }
 
@@ -529,7 +529,7 @@ public sealed class DetectionEngine
                     raised,
                     alerts,
                     genericId: $"daily-budget:{p.ProcessName}",
-                    genericRule: IncidentRule.DailyBudgetExceeded,
+                    genericKind: IncidentKind.DailyBudgetExceeded,
                     genericSubject: p.ProcessName);
             }
         }
@@ -549,7 +549,7 @@ public sealed class DetectionEngine
         List<Incident> raised,
         List<AnomalyAlert> alerts,
         string genericId,
-        IncidentRule genericRule,
+        IncidentKind genericKind,
         string genericSubject)
     {
         // One atomic lifecycle section: raising the incident and registering
@@ -562,7 +562,7 @@ public sealed class DetectionEngine
             {
                 var incident = RaiseIncident(
                     $"signature-match:{match.Process}",
-                    IncidentRule.SignatureMatch,
+                    IncidentKind.SignatureMatch,
                     match.Process,
                     drive,
                     topWriter,
@@ -579,7 +579,7 @@ public sealed class DetectionEngine
                 return;
             }
 
-            var generic = RaiseIncident(genericId, genericRule, genericSubject, drive, topWriter, now);
+            var generic = RaiseIncident(genericId, genericKind, genericSubject, drive, topWriter, now);
             if (generic is not null)
             {
                 raised.Add(generic);
@@ -630,7 +630,7 @@ public sealed class DetectionEngine
 
     private Incident? RaiseIncident(
         string id,
-        IncidentRule rule,
+        IncidentKind kind,
         string subject,
         string? drive,
         string topWriter,
@@ -649,7 +649,7 @@ public sealed class DetectionEngine
                 return null;
             }
 
-            var incident = new Incident(id, rule, subject, drive, topWriter, startedAt);
+            var incident = new Incident(id, kind, subject, drive, topWriter, startedAt);
             _activeIncidents[id] = incident;
 
             // Mark-then-notify: the opened+notified episode is recorded (the
@@ -658,7 +658,7 @@ public sealed class DetectionEngine
             // the two loses the toast rather than duplicating it.
             _incidentStore?.RecordOpened(new IncidentEpisode(
                 id,
-                rule,
+                kind,
                 subject,
                 drive,
                 topWriter,
@@ -704,7 +704,7 @@ public sealed class DetectionEngine
             // Red (KnownProblem) when a Signature-confirmed incident affects
             // the drive; amber (WritingTooMuch) for generic anomalies
             // (ticket #4: red is reserved for signature-confirmed problems).
-            var state = affecting.Any(i => i.Rule == IncidentRule.SignatureMatch)
+            var state = affecting.Any(i => i.Kind == IncidentKind.SignatureMatch)
                 ? DriveState.KnownProblem
                 : affecting.Count > 0
                     ? DriveState.WritingTooMuch

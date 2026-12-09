@@ -62,7 +62,7 @@ public class DetectionEngineTests
         h.Tick(processes, drives);
 
         var incident = Assert.Single(h.AllIncidents);
-        Assert.Equal(IncidentRule.SustainedIdleWrite, incident.Rule);
+        Assert.Equal(IncidentKind.SustainedIdleWrite, incident.Kind);
         Assert.Equal("C:", incident.Subject);
         Assert.Equal("C:", incident.Drive);
         Assert.Equal("chrome.exe", incident.TopWriterProcess);
@@ -193,7 +193,7 @@ public class DetectionEngineTests
         h.Tick(processes, drives, step: step);
 
         var incident = Assert.Single(h.AllIncidents);
-        Assert.Equal(IncidentRule.DailyBudgetExceeded, incident.Rule);
+        Assert.Equal(IncidentKind.DailyBudgetExceeded, incident.Kind);
         Assert.Equal("backup.exe", incident.Subject);
         Assert.Equal("backup.exe", incident.TopWriterProcess);
         Assert.Null(incident.Drive);
@@ -211,7 +211,7 @@ public class DetectionEngineTests
         h.RunTicks(18, processes, drives, isIdle: false, step: step);
 
         var incident = Assert.Single(h.AllIncidents);
-        Assert.Equal(IncidentRule.DailyBudgetExceeded, incident.Rule);
+        Assert.Equal(IncidentKind.DailyBudgetExceeded, incident.Kind);
     }
 
     [Fact]

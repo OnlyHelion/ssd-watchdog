@@ -35,7 +35,7 @@ public class SignatureMatchTests
         // The generic sustained-idle incident is REPLACED by the named one:
         // one notification per incident, no duplicate alert.
         var incident = Assert.Single(h.AllIncidents);
-        Assert.Equal(IncidentRule.SignatureMatch, incident.Rule);
+        Assert.Equal(IncidentKind.SignatureMatch, incident.Kind);
         Assert.Equal("signature-match:NVDisplay.Container", incident.Id);
         Assert.Equal("NVDisplay.Container", incident.Subject);
         Assert.Equal("C:", incident.Drive);
@@ -70,7 +70,7 @@ public class SignatureMatchTests
         h.RunTicks(61, processes, drives);
 
         var incident = Assert.Single(h.AllIncidents);
-        Assert.Equal(IncidentRule.SustainedIdleWrite, incident.Rule);
+        Assert.Equal(IncidentKind.SustainedIdleWrite, incident.Kind);
         Assert.Equal("sustained-idle-write:C:", incident.Id);
         Assert.Null(Assert.Single(h.AllAlerts).Signature);
         Assert.Empty(h.Results[^1].SignatureMatches);
@@ -103,13 +103,13 @@ public class SignatureMatchTests
         // With the extension's artifact showing activity: named.
         var h = new EngineHarness(signatures: [signature]);
         h.RunTicks(61, processes, drives, artifactHits: [hit]);
-        Assert.Equal(IncidentRule.SignatureMatch, Assert.Single(h.AllIncidents).Rule);
+        Assert.Equal(IncidentKind.SignatureMatch, Assert.Single(h.AllIncidents).Kind);
 
         // Without artifact evidence: the browser stays a generic anomaly.
         var h2 = new EngineHarness(signatures: [signature]);
         h2.RunTicks(61, processes, drives);
         var incident = Assert.Single(h2.AllIncidents);
-        Assert.Equal(IncidentRule.SustainedIdleWrite, incident.Rule);
+        Assert.Equal(IncidentKind.SustainedIdleWrite, incident.Kind);
     }
 
     [Fact]
@@ -130,7 +130,7 @@ public class SignatureMatchTests
         h.RunTicks(61, [new ProcessWriteRate("ATIECLXX.EXE#3", 2 * OneMBps)], [new DriveWriteRate("C:", OneMBps)]);
 
         var incident = Assert.Single(h.AllIncidents);
-        Assert.Equal(IncidentRule.SignatureMatch, incident.Rule);
+        Assert.Equal(IncidentKind.SignatureMatch, incident.Kind);
         Assert.Equal("signature-match:atieclxx", incident.Id);
     }
 
@@ -180,7 +180,7 @@ public class SignatureMatchTests
         h.RunTicks(18, processes, drives, step: step);
 
         var incident = Assert.Single(h.AllIncidents);
-        Assert.Equal(IncidentRule.SignatureMatch, incident.Rule);
+        Assert.Equal(IncidentKind.SignatureMatch, incident.Kind);
         Assert.Equal("signature-match:backup.exe", incident.Id);
         Assert.Null(incident.Drive); // budget incidents have no drive attribution in v1
         Assert.NotNull(Assert.Single(h.AllAlerts).Signature);

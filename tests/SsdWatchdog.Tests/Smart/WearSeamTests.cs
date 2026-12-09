@@ -506,7 +506,7 @@ public class WearSeamTests
         var result = engine.Advance(new ObservationBatch([], drives, IsIdle: true)); // window exceeded
 
         var incident = Assert.Single(result.NewIncidents);
-        Assert.Equal(IncidentRule.SustainedIdleWrite, incident.Rule);
+        Assert.Equal(IncidentKind.SustainedIdleWrite, incident.Kind);
         var status = Assert.Single(result.DriveStatuses);
         Assert.Equal(DriveState.WritingTooMuch, status.State);
         Assert.NotNull(status.Wear);
