@@ -47,7 +47,12 @@ public partial class MainWindow : Window
 
         DriveList.ItemsSource = result.DriveStatuses
             .OrderBy(s => s.Drive, StringComparer.OrdinalIgnoreCase)
-            .Select(s => new DriveRowViewModel { Drive = s.Drive, State = s.State })
+            .Select(s => new DriveRowViewModel
+            {
+                Drive = s.Drive,
+                State = s.State,
+                WearSentence = s.Wear is { } wear ? WearCopy.WearSentence(wear) : null,
+            })
             .ToList();
 
         bool hasRows = result.DriveStatuses.Count > 0;

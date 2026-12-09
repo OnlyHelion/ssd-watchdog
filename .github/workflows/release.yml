@@ -50,12 +50,14 @@ jobs:
           # Single self-contained exe.
           Copy-Item "$publish\ssd-watchdog.exe" "artifacts\ssd-watchdog-$version-win-x64.exe"
 
-          # Portable zip: the same exe plus license and readme, at the zip root.
+          # Portable zip: the same exe plus license, readme, and the
+          # smartmontools drive-health bundle (ticket #5), at the zip root.
           $portableRoot = "artifacts\portable"
           New-Item -ItemType Directory -Force $portableRoot | Out-Null
           Copy-Item "$publish\ssd-watchdog.exe" $portableRoot
           Copy-Item LICENSE $portableRoot
           Copy-Item README.md $portableRoot
+          Copy-Item "$publish\smartmontools" "$portableRoot\smartmontools" -Recurse
           Compress-Archive -Path "$portableRoot\*" -DestinationPath "artifacts\SSDWatchdog-$version-win-x64-portable.zip"
 
           "VERSION=$version" | Add-Content $env:GITHUB_ENV
@@ -119,6 +121,12 @@ jobs:
           - `SSDWatchdog-$version-win-x64-portable.zip` - portable: unzip, run `ssd-watchdog.exe`
           - `ssd-watchdog-$version-win-x64.exe` - the single self-contained executable
           - `SHA256SUMS.txt` - SHA-256 hashes of every file above
+
+          ### Bundled components
+          The installer and portable zip include smartmontools 7.5 (GNU GPL-2.0-or-later)
+          in the `smartmontools\` subfolder - license text and source pointer in
+          `smartmontools\NOTICE.txt`. The standalone single exe runs without it: all
+          detection features work, drive-health figures just need the helper beside the exe.
 
           ### Verifying your download
           The app is unsigned (no paid code signing for v1). Windows SmartScreen may show

@@ -1,5 +1,7 @@
 namespace SsdWatchdog.Detection;
 
+using SsdWatchdog.Smart;
+
 /// <summary>
 /// The Detection Engine - the single confirmed test seam (spec: Testing seam).
 ///
@@ -28,6 +30,17 @@ public sealed class DetectionEngine
 
     private readonly DetectionConfig _config;
     private readonly IClock _clock;
+    private readonly TbwRatingTable _tbwRatings;
+
+    /// <summary>Guards the SMART wear state: fed by the hourly sampling loop,
+    /// read by the monitoring thread on every tick.</summary>
+    private readonly object _wearGate = new();
+
+    /// <summary>Drive letter -> latest computed wear (Simple view rows).</summary>
+    private readonly Dictionary<string, WearInfo> _wearByDrive = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Device name -> latest per-device wear report (Advanced view surface).</summary>
+    private readonly Dictionary<string, DeviceWearReport> _deviceWearReports = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Drive -> when its sustained idle-write window started.</summary>
     private readonly Dictionary<string, DateTimeOffset> _sustaining = new(StringComparer.OrdinalIgnoreCase);
@@ -43,14 +56,68 @@ public sealed class DetectionEngine
 
     private readonly Dictionary<string, Incident> _activeIncidents = new(StringComparer.OrdinalIgnoreCase);
 
-    public DetectionEngine(DetectionConfig config, IClock clock)
+    public DetectionEngine(DetectionConfig config, IClock clock, TbwRatingTable? tbwRatings = null)
     {
         _config = config ?? throw new ArgumentNullException(nameof(config));
         _clock = clock ?? throw new ArgumentNullException(nameof(clock));
+        _tbwRatings = tbwRatings ?? TbwRatingTable.FromEmbedded();
     }
 
     /// <summary>Incidents currently active (persist until dismissed).</summary>
     public IReadOnlyList<Incident> ActiveIncidents => _activeIncidents.Values.ToList();
+
+    /// <summary>
+    /// Per-device wear reports from the latest SMART feed - the Advanced view's
+    /// exposure surface (ticket #8). Devices without a Simple-view drive letter
+    /// still appear here.
+    /// </summary>
+    public IReadOnlyList<DeviceWearReport> DeviceWearReports
+    {
+        get { lock (_wearGate) { return _deviceWearReports.Values.ToList(); } }
+    }
+
+    /// <summary>
+    /// Feed the latest SMART readings (hourly, from the sampling loop). Each
+    /// reading's wear is computed here at the seam - the only place wear maths
+    /// lives - and replaces the previous state wholesale: a device that stops
+    /// being reported simply stops having wear data. Never raises incidents and
+    /// never affects detection rules: SMART failure degrades the wear line
+    /// only, core detection is untouched (spec: SMART degrades gracefully).
+    /// </summary>
+    public void FeedSmartWear(IReadOnlyList<SmartWearObservation> observations)
+    {
+        var now = _clock.Now;
+        var driveWear = new Dictionary<string, WearInfo>(StringComparer.OrdinalIgnoreCase);
+        var reports = new Dictionary<string, DeviceWearReport>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var observation in observations)
+        {
+            var snapshot = observation.Snapshot;
+            var wear = WearMath.Compute(snapshot, _tbwRatings);
+            reports[snapshot.DeviceName] = new DeviceWearReport(
+                snapshot.DeviceName, snapshot.ModelName, snapshot.Protocol, wear, now);
+
+            if (observation.Drive is { } drive)
+            {
+                driveWear[drive] = wear;
+            }
+        }
+
+        lock (_wearGate)
+        {
+            _wearByDrive.Clear();
+            foreach (var pair in driveWear)
+            {
+                _wearByDrive[pair.Key] = pair.Value;
+            }
+
+            _deviceWearReports.Clear();
+            foreach (var pair in reports)
+            {
+                _deviceWearReports[pair.Key] = pair.Value;
+            }
+        }
+    }
 
     /// <summary>
     /// Feed one observation tick. Time comes from the injected clock, so tests
@@ -242,9 +309,18 @@ public sealed class DetectionEngine
                 d.Drive,
                 affecting.Count > 0 ? DriveState.WritingTooMuch : DriveState.Healthy,
                 d.BytesPerSecond,
-                affecting.Select(i => i.Id).ToList()));
+                affecting.Select(i => i.Id).ToList(),
+                WearFor(d.Drive)));
         }
 
         return statuses;
+    }
+
+    private WearInfo? WearFor(string drive)
+    {
+        lock (_wearGate)
+        {
+            return _wearByDrive.GetValueOrDefault(drive);
+        }
     }
 }

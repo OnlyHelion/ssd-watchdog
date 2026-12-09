@@ -2,7 +2,7 @@
 
 Watches what writes to your SSDs and tells you, in plain language, whether something is wrong. Free, MIT-licensed, open source. Zero telemetry: every byte stays on your machine.
 
-> Status: early development (v1). The core detection loop is wired: live per-drive write-rate sampling, idle-aware anomaly detection, and a plain-language toast when something is writing too much. The install and update experience is already in place.
+> Status: early development (v1). The core detection loop is wired: live per-drive write-rate sampling, idle-aware anomaly detection, hourly drive-health (wear) readings with graceful degradation, and a plain-language toast when something is writing too much. The install and update experience is already in place.
 
 ## Install
 
@@ -10,7 +10,7 @@ Grab a build from the [Releases page](https://github.com/OnlyHelion/ssd-watchdog
 
 - **Installer** - `SSDWatchdog-<version>-setup.exe` (recommended). Per-user install: no admin rights needed.
 - **Portable zip** - `SSDWatchdog-<version>-win-x64-portable.zip`. Unzip anywhere and run `ssd-watchdog.exe`.
-- **Single exe** - `ssd-watchdog-<version>-win-x64.exe`. The self-contained executable; nothing else is needed.
+- **Single exe** - `ssd-watchdog-<version>-win-x64.exe`. The self-contained executable. Drive-health figures need the bundled smartmontools helper (see [Bundled third-party components](#bundled-third-party-components)): the installer and portable zip include it; the single exe alone runs fine but shows no wear figures.
 - **Hashes** - `SHA256SUMS.txt`, the SHA-256 hash of every file above (see [Verifying your download](#verifying-your-download)).
 
 On first run the app offers a **"start with Windows"** toggle - once. You can change it any time from the tray menu.
@@ -23,7 +23,7 @@ A winget package (`OnlyHelion.SSDWatchdog`) is prepared under [manifests/](manif
 - **Left-click the tray icon** to open the main window.
 - **Right-click the tray icon** for the menu: *Open SSD Watchdog*, *Start with Windows* (checkable), *Check for updates*, *Exit*.
 - Closing the main window only hides it - the watchdog keeps watching. Use **Exit** in the tray menu to quit.
-- The window opens with the **Simple view**: one calm verdict and one row per drive ("Healthy" / "Writing too much"), updated live. The **Advanced** toggle (top-right) reveals the power-user dashboard in a later update.
+- The window opens with the **Simple view**: one calm verdict and one row per drive ("Healthy" / "Writing too much") plus a plain-language line about how much of the drive's rated write life it has used, updated live. The **Advanced** toggle (top-right) reveals the power-user dashboard in a later update.
 - If something writes excessively while your PC is idle - or a single program writes far more than usual in a day - SSD Watchdog tells you here and raises one notification naming the biggest writer.
 - **Check for updates** asks GitHub whether a newer version exists and shows a notice in the window when there is one. The app never updates itself - downloading a new version is always your choice, from the Releases page.
 
@@ -77,6 +77,10 @@ iscc /DMyAppVersion=0.1.0 installer\ssd-watchdog.iss   # -> artifacts\SSDWatchdo
 ```
 
 Releases are produced by the tag-triggered workflow in [.github/workflows/release.yml](.github/workflows/release.yml): it publishes the single exe, the portable zip, the installer, and the SHA-256 sums, and enforces that the tag version matches the project version.
+
+## Bundled third-party components
+
+The installer and portable zip include **smartmontools 7.5** in a `smartmontools\` subfolder beside the executable (`smartctl-nc.exe` + `drivedb.h`). SSD Watchdog runs it as a separate process - never linked into its own binary - to read drive health once an hour. smartmontools is licensed under the **GNU General Public License, version 2 or later**; the full license text (`LICENSE.txt`) and a pointer to the exact corresponding source (`NOTICE.txt`) ship in that same folder. The standalone single exe does not carry the helper: the app keeps working (all detection features are unaffected), it just shows no drive-health figures.
 
 ## Privacy
 

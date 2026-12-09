@@ -22,6 +22,41 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- Curated TBW ratings (ticket #5): embedded so the single-file exe stays
+         self-sufficient; PR-able in the repo like the Signatures feed. -->
+    <EmbeddedResource Include="Smart\tbw-ratings.json" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- smartmontools 7.5 bundle (ticket #5): GPL-2.0-or-later, UNMODIFIED, in a
+         subfolder beside the exe in build/publish output (smartctl reads drivedb.h
+         from its own directory; the -nc GUI-subsystem variant never flashes a
+         console window). License + source-pointer notice ship with the binaries -
+         see third-party\smartmontools\NOTICE.txt. -->
+    <Content Include="..\..\third-party\smartmontools\smartctl-nc.exe">
+      <Link>smartmontools\smartctl-nc.exe</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      <!-- Keep beside the exe (portable form, ticket #5): the single-file
+           bundler would otherwise swallow the .exe into the bundle, where a
+           spawned child process cannot execute it from. -->
+      <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
+    </Content>
+    <Content Include="..\..\third-party\smartmontools\drivedb.h">
+      <Link>smartmontools\drivedb.h</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Include="..\..\third-party\smartmontools\LICENSE.txt">
+      <Link>smartmontools\LICENSE.txt</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Include="..\..\third-party\smartmontools\NOTICE.txt">
+      <Link>smartmontools\NOTICE.txt</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="Hardcodet.NotifyIcon.Wpf" Version="2.0.1" />
     <!-- Desktop toasts for the unpackaged WPF app (ADR-0001). -->
     <PackageReference Include="Microsoft.Toolkit.Uwp.Notifications" Version="7.1.3" />

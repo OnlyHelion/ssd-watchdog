@@ -1,3 +1,5 @@
+using SsdWatchdog.Smart;
+
 namespace SsdWatchdog.Detection;
 
 /// <summary>Per-drive status for the Simple view ("Healthy" / "Writing too much").</summary>
@@ -10,12 +12,22 @@ public enum DriveState
     WritingTooMuch,
 }
 
-/// <summary>Snapshot of one drive's status, emitted with every engine result.</summary>
+/// <summary>
+/// Snapshot of one drive's status, emitted with every engine result.
+/// </summary>
+/// <param name="Drive">Drive letter instance (e.g. "C:").</param>
+/// <param name="State">Traffic-light state for the row.</param>
+/// <param name="WriteBytesPerSecond">The drive's observed write rate this tick.</param>
+/// <param name="ActiveIncidentIds">Ids of incidents affecting this drive.</param>
+/// <param name="Wear">The drive's SMART wear data from the last hourly sample,
+/// when available (ticket #5). Null until the first SMART sample or when the
+/// drive's health cannot be read - the row then shows no wear line.</param>
 public sealed record DriveStatus(
     string Drive,
     DriveState State,
     double WriteBytesPerSecond,
-    IReadOnlyList<string> ActiveIncidentIds);
+    IReadOnlyList<string> ActiveIncidentIds,
+    WearInfo? Wear = null);
 
 /// <summary>Why an incident was raised.</summary>
 public enum IncidentRule
