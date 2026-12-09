@@ -1,12 +1,17 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Windows;
+using System.Windows.Media;
+using SsdWatchdog.Detection;
 using SsdWatchdog.Updates;
 
 namespace SsdWatchdog;
 
 /// <summary>
-/// The main window: Simple view shell with an Advanced toggle.
+/// The main window: Simple view with real per-drive status and an Advanced
+/// toggle. <see cref="UpdateFromResult"/> is fed by the monitor loop (via the
+/// UI dispatcher) as detection results arrive - the view is a thin, dumb
+/// projection of engine output.
 ///
 /// Closing the window hides it - the watchdog lives in the tray and keeps
 /// watching. Only <see cref="RequestExit"/> (wired to the tray menu's Exit)
@@ -21,6 +26,35 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         Closing += OnClosing;
+    }
+
+    /// <summary>
+    /// Projects one DetectionResult onto the Simple view: verdict line,
+    /// per-drive rows, and the honest note while data is still gathering (or
+    /// when drive activity cannot be read at all).
+    /// </summary>
+    public void UpdateFromResult(DetectionResult result, bool driveSignalHealthy)
+    {
+        var affected = result.DriveStatuses
+            .Where(s => s.State == DriveState.WritingTooMuch)
+            .Select(s => s.Drive)
+            .ToList();
+
+        VerdictText.Text = affected.Count == 0
+            ? SimpleViewCopy.AllClearVerdict
+            : SimpleViewCopy.ProblemVerdict(affected);
+        VerdictDot.Fill = (Brush)FindResource(affected.Count == 0 ? "HealthyBrush" : "AmberBrush");
+
+        DriveList.ItemsSource = result.DriveStatuses
+            .OrderBy(s => s.Drive, StringComparer.OrdinalIgnoreCase)
+            .Select(s => new DriveRowViewModel { Drive = s.Drive, State = s.State })
+            .ToList();
+
+        bool hasRows = result.DriveStatuses.Count > 0;
+        DriveNote.Visibility = hasRows ? Visibility.Collapsed : Visibility.Visible;
+        DriveNote.Text = driveSignalHealthy
+            ? SimpleViewCopy.GatheringNote
+            : SimpleViewCopy.UnavailableNote;
     }
 
     /// <summary>Really close the app (tray menu Exit).</summary>

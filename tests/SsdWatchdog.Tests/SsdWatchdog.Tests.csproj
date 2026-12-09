@@ -2,11 +2,21 @@
 
   <PropertyGroup>
     <!-- Must match the app project's TFM (WPF); x64 to match the app's RID. -->
-    <TargetFramework>net10.0-windows</TargetFramework>
+    <TargetFramework>net10.0-windows10.0.17763</TargetFramework>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <IsPackable>false</IsPackable>
+    <!--
+      NU1904: the archived toast toolkit (ADR-0001, via the app project) pulls
+      in System.Drawing.Common 4.7.0, which carries a known critical advisory.
+      The vulnerable package assets are never shipped: the
+      net10.0-windows10.0.17763 framework provides a patched
+      System.Drawing.Common, and the publish output contains no
+      System.Drawing.Common.dll from the package (verified in ticket #3).
+      Suppressed until the toolkit is replaced.
+    -->
+    <NoWarn>$(NoWarn);NU1904</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>

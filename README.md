@@ -2,7 +2,7 @@
 
 Watches what writes to your SSDs and tells you, in plain language, whether something is wrong. Free, MIT-licensed, open source. Zero telemetry: every byte stays on your machine.
 
-> Status: early development (v1). The app is a calm "All clear" placeholder while detection lands; the install and update experience is already in place.
+> Status: early development (v1). The core detection loop is wired: live per-drive write-rate sampling, idle-aware anomaly detection, and a plain-language toast when something is writing too much. The install and update experience is already in place.
 
 ## Install
 
@@ -23,7 +23,8 @@ A winget package (`OnlyHelion.SSDWatchdog`) is prepared under [manifests/](manif
 - **Left-click the tray icon** to open the main window.
 - **Right-click the tray icon** for the menu: *Open SSD Watchdog*, *Start with Windows* (checkable), *Check for updates*, *Exit*.
 - Closing the main window only hides it - the watchdog keeps watching. Use **Exit** in the tray menu to quit.
-- The window opens with the **Simple view**: one calm verdict and, soon, one row per drive. The **Advanced** toggle (top-right) reveals the power-user dashboard in a later update.
+- The window opens with the **Simple view**: one calm verdict and one row per drive ("Healthy" / "Writing too much"), updated live. The **Advanced** toggle (top-right) reveals the power-user dashboard in a later update.
+- If something writes excessively while your PC is idle - or a single program writes far more than usual in a day - SSD Watchdog tells you here and raises one notification naming the biggest writer.
 - **Check for updates** asks GitHub whether a newer version exists and shows a notice in the window when there is one. The app never updates itself - downloading a new version is always your choice, from the Releases page.
 
 ## Requirements
@@ -67,7 +68,7 @@ dotnet test                       # run the tests
 dotnet publish src/SsdWatchdog -c Release   # self-contained single-file publish
 ```
 
-The published executable is `src/SsdWatchdog/bin/Release/net10.0-windows/win-x64/publish/ssd-watchdog.exe`.
+The published executable is `src/SsdWatchdog/bin/Release/net10.0-windows10.0.17763/win-x64/publish/ssd-watchdog.exe`.
 
 To build the Windows installer you additionally need [Inno Setup](https://jrsoftware.org/inno-setup/downloads) (free):
 
