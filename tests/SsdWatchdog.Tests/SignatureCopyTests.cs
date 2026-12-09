@@ -23,7 +23,7 @@ public class SignatureCopyTests
         IncidentId: "signature-match:rzappengine",
         Software: "Razer audio app",
         VendorConfirmed: false,
-        FixAction: "Update the Razer audio app to the latest version, or close it if the writing continues.",
+        FixAction: "Close the Razer audio app if the writing continues.",
         Process: "rzappengine",
         Drive: null);
 

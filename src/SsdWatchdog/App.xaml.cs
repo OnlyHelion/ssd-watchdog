@@ -83,11 +83,19 @@ public partial class App : Application
             Debug.WriteLine($"[ssd-watchdog] SetCurrentProcessExplicitAppUserModelId failed: 0x{aumidResult:X8}");
         }
 
+        // Config (ticket #7): the plain-JSON file at
+        // %LOCALAPPDATA%\SSD Watchdog\config.json - written with the built-in
+        // defaults on first run; a malformed or unreadable file degrades to
+        // the defaults, never to a crash. Loaded ONCE per start (code-review
+        // finding 11): the view section decides which tier the window opens
+        // in, and the same object feeds StartMonitoring.
+        AppConfig appConfig = ConfigFile.Load();
+
         _mainWindow = new MainWindow
         {
             // The view choice survives restarts (ticket #8): the config
             // file's view section decides which tier the window opens in.
-            InitialViewMode = ConfigFile.Load().View.Mode,
+            InitialViewMode = appConfig.View.Mode,
         };
 
         // Start-with-Windows state + the one-time first-run offer (ticket 9).
@@ -104,7 +112,7 @@ public partial class App : Application
         // Documented click action: left-clicking the tray icon opens the main window.
         _trayIcon.TrayLeftMouseUp += (_, _) => ShowMainWindow();
 
-        StartMonitoring();
+        StartMonitoring(appConfig);
 
         // First run shows the window so the user sees the state straight away.
         ShowMainWindow();
@@ -124,13 +132,11 @@ public partial class App : Application
         }
     }
 
-    private void StartMonitoring()
+    private void StartMonitoring(AppConfig appConfig)
     {
-        // Config (ticket #7): the plain-JSON file at
-        // %LOCALAPPDATA%\SSD Watchdog\config.json - written with the built-in
-        // defaults on first run; a malformed or unreadable file degrades to
-        // the defaults, never to a crash.
-        var appConfig = ConfigFile.Load();
+        // Config (ticket #7): loaded ONCE in OnStartup (code-review finding
+        // 11 - the file used to be read twice per start) and passed in; the
+        // sections below are the whole app's runtime configuration.
         var monitoringConfig = appConfig.Monitoring;
         var detectionConfig = appConfig.Detection;
 
@@ -184,14 +190,15 @@ public partial class App : Application
 
         // The Advanced view's timeline names Signature-confirmed incidents
         // from the curated feed (ticket #8); a Signature missing from the
-        // feed degrades gracefully to the generic title (ticket #7).
+        // feed degrades gracefully to the generic title (ticket #7). The
+        // wording templates live in the copy seam (code-review finding 10).
         MainWindow mainWindow = _mainWindow!; // OnStartup creates the window before StartMonitoring.
         var signaturesById = signatureFeed.Signatures.ToDictionary(s => s.Id, StringComparer.OrdinalIgnoreCase);
         mainWindow.SignatureNoteResolver = signatureId =>
             signatureId is not null && signaturesById.TryGetValue(signatureId, out var signature)
-                ? signature.Confidence == SignatureConfidence.VendorConfirmed
-                    ? $"known {signature.Software} bug"
-                    : $"reported {signature.Software} problem"
+                ? SimpleViewCopy.SignatureNote(
+                    signature.Confidence == SignatureConfidence.VendorConfirmed,
+                    signature.Software)
                 : null;
 
         // The timeline's dismiss action (ticket #8): the engine is the single
