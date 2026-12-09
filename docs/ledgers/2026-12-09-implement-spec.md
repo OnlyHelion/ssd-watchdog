@@ -57,3 +57,16 @@
 
 ## Coordinator decisions (cont.)
 - #7 suppression scope accepted for now: writer-level suppression (allowlisted writers never named/budget-checked/own incidents); drive-level sustained rule unchanged per #3's accepted shape. Re-examine at the step-7 Spec review; drive-level suppression is a small engine change if the reviewer wants it.
+
+## Ticket #6 - Persistence + Self-footprint (ticket/6 @ 2e98156)
+- Built: SQLite rollups behind IRollupStore (process_minutes 90d / drive_days 2y UPSERT / smart_hourly 1y seam / self_footprint_days) + retention (PK-range deletes + incremental_vacuum, startup+hourly); RollupRecorder (chunk integration, lazy bucket close, day-seeded UPSERT, 10-min batched flush); SelfFootprintMeter+Accumulator (PDH own-PID counter validated by ID Process, local-day seed/persist, plain-language footer); SqliteStore (one connection) also implements IIncidentStore - episodes (id, opened_utc) + lifecycle columns, engine = single incident writer, in-memory fallback.
+- #7 reconciled: rollup-side incident path removed; AppConfig.Persistence section added (7 human-unit keys, merge-on-missing, per-key fallback); engine seam untouched.
+- 2 manual-run fixes: PDH instance discovery validated by PID (a same-named instance could be measured); persist-cadence stamp (per-tick UPSERT was ~35 MB/day write amplification; steady-state now ~5 MB/day - AC2).
+- Checks: build 0/0; 202/202 tests (180 at #7 tip + 22); ONE 73.4 MB exe (e_sqlite3 self-extract verified, ~2 MB first launch per bundle version); UIA green x4 launches; restart check GREEN (rows + day totals + footprint seed across 4 runs); incident lifecycle probe 23/23 (throwaway, deleted).
+- Follow-ups: #5 sampler -> smart_hourly wiring; retention deletes unobserved in field (no old rows on dev machine); hard-kill loses unflushed ticks (documented trade); concurrent-agent launch scripts should kill per-instance, not all ssd-watchdog.
+
+## Coordinator decisions (cont., after #6 merge)
+- KNOWN GAP filed as follow-up issue: #5's SmartSamplingLoop is not wired to #6's smart_hourly seam (user story 28 + #6 AC need the data path). Fixer dispatched in the open slot (branch ticket/10, K:\wt\10) while #8 builds.
+- Self-footprint measured end-to-end: steady state ~5 MB/day on the fixed build (spec: single-digit MB/day - holds); pre-fix build was ~39 MB/day (write amplification bug caught by the manual run, fixed in 2e98156).
+- Retention deletes unobserved in the field (no old rows on a dev machine) - logic reviewed + seam-tested; flag for the user hand-check phase.
+- Launch-check sweep hazard (kill ALL ssd-watchdog processes) recorded; all future verification must use path-scoped kills.
