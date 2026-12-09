@@ -1,4 +1,5 @@
 using SsdWatchdog.Detection;
+using SsdWatchdog.Persistence;
 
 namespace SsdWatchdog.Monitoring;
 
@@ -28,6 +29,8 @@ public sealed class MonitorLoop : IDisposable
     private readonly IInstalledVersionScanner? _versionScanner;
     private readonly IArtifactWatcher? _artifactWatcher;
     private readonly IWriteRateEnricher? _writeRateEnricher;
+    private readonly IRollupRecorder? _rollupRecorder;
+    private readonly ISelfFootprintMeter? _selfFootprintMeter;
 
     private CancellationTokenSource? _cts;
     private Task? _loopTask;
@@ -41,7 +44,9 @@ public sealed class MonitorLoop : IDisposable
         Action<DetectionResult> onResult,
         IInstalledVersionScanner? versionScanner = null,
         IArtifactWatcher? artifactWatcher = null,
-        IWriteRateEnricher? writeRateEnricher = null)
+        IWriteRateEnricher? writeRateEnricher = null,
+        IRollupRecorder? rollupRecorder = null,
+        ISelfFootprintMeter? selfFootprintMeter = null)
     {
         _sampler = sampler;
         _idleDetector = idleDetector;
@@ -52,6 +57,8 @@ public sealed class MonitorLoop : IDisposable
         _versionScanner = versionScanner;
         _artifactWatcher = artifactWatcher;
         _writeRateEnricher = writeRateEnricher;
+        _rollupRecorder = rollupRecorder;
+        _selfFootprintMeter = selfFootprintMeter;
     }
 
     /// <summary>Starts the background sampling loop. Safe to call once.</summary>
@@ -114,6 +121,20 @@ public sealed class MonitorLoop : IDisposable
         {
             var sample = _sampler.SampleOnce();
             bool isIdle = _idleDetector.IsIdle();
+            var nowUtc = DateTimeOffset.UtcNow;
+
+            // Ticket #6: record this tick's write rates and the app's own
+            // Self-footprint into the rollups. Best-effort: a persistence
+            // failure must never interfere with detection.
+            try
+            {
+                _rollupRecorder?.RecordRates(sample, nowUtc);
+                _selfFootprintMeter?.Sample(nowUtc);
+            }
+            catch (Exception)
+            {
+                // Persistence degrades; the watchdog keeps watching.
+            }
 
             // Ticket #4: the exposure scanner kicks off (background, cached)
             // and the artifact watcher reports this tick's file-level
@@ -148,6 +169,10 @@ public sealed class MonitorLoop : IDisposable
                     // A failed toast must not stop the watchdog.
                 }
             }
+
+            // Ticket #7: incidents are recorded by the engine itself through
+            // its IIncidentStore seam (the single incident writer) - nothing
+            // to do here.
 
             _onResult(result);
         }

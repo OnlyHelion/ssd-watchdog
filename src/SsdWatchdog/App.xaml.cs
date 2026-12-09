@@ -8,6 +8,7 @@ using Hardcodet.Wpf.TaskbarNotification;
 using SsdWatchdog.Config;
 using SsdWatchdog.Detection;
 using SsdWatchdog.Monitoring;
+using SsdWatchdog.Persistence;
 using SsdWatchdog.Signatures;
 using SsdWatchdog.Smart;
 using SsdWatchdog.Startup;
@@ -51,6 +52,9 @@ public partial class App : Application
     private MonitorLoop? _monitorLoop;
     private SmartSamplingLoop? _smartLoop;
     private MenuItem? _startWithWindowsMenuItem;
+    private SqliteStore? _sqliteStore;
+    private RollupRecorder? _rollupRecorder;
+    private SelfFootprintMeter? _selfFootprintMeter;
 
     private IStartWithWindowsEntry _startWithWindows = null!;
     private FirstRunStartupOffer _firstRunOffer = null!;
@@ -136,13 +140,28 @@ public partial class App : Application
             signatureFeed.Signatures.SelectMany(s => s.Artifacts),
             monitoringConfig);
 
-        // Incident lifecycle (ticket #7): the in-process store keeps the full
-        // lifecycle for this run - one notification per incident, persist
-        // until dismissed, queryable timeline. WIRING POINT for ticket #6:
-        // its SQLite-backed IIncidentStore replaces this line to make the
-        // lifecycle survive restarts (same interface; dispose it with the
-        // monitoring adapters in DisposeMonitoring).
-        IIncidentStore incidentStore = new InMemoryIncidentStore();
+        // Persistence (ticket #6): one SQLite database under
+        // %LOCALAPPDATA%\SSD Watchdog - rollups, Self-footprint totals, and
+        // the incident history. Optional: if the database cannot be opened,
+        // history degrades to nothing and the watchdog keeps watching.
+        var persistenceConfig = appConfig.Persistence;
+        try
+        {
+            _sqliteStore = new SqliteStore(SqliteStore.GetDefaultDatabasePath(), persistenceConfig);
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"[ssd-watchdog] persistence unavailable, running without history: {ex.Message}");
+            _sqliteStore = null;
+        }
+
+        // Incident lifecycle (ticket #7): the engine is the single incident
+        // writer. The SQLite store backs it when the database is available
+        // (episodes survive restarts); the in-process store holds this run's
+        // lifecycle otherwise.
+        IIncidentStore incidentStore = _sqliteStore is not null
+            ? _sqliteStore
+            : new InMemoryIncidentStore();
 
         var engine = new DetectionEngine(
             detectionConfig,
@@ -158,6 +177,18 @@ public partial class App : Application
             detectionConfig.Allowlist,
             new ProcessImagePathResolver());
 
+        // Rollup recording + Self-footprint (ticket #6): the app's own writes
+        // measured with the same counters it watches. Only available when the
+        // database is up. The smart_hourly ingestion seam is ready
+        // (IRollupStore.RecordSmartHourly); ticket #5's SMART sampler feeds
+        // the engine's wear seam only today - wiring its hourly samples here
+        // is the documented follow-up.
+        if (_sqliteStore is not null)
+        {
+            _rollupRecorder = new RollupRecorder(persistenceConfig, _sqliteStore);
+            _selfFootprintMeter = new SelfFootprintMeter(persistenceConfig, _sqliteStore);
+        }
+
         _monitorLoop = new MonitorLoop(
             _sampler,
             _idleDetector,
@@ -167,7 +198,9 @@ public partial class App : Application
             PublishResult,
             versionScanner,
             artifactWatcher,
-            writeRateEnricher);
+            writeRateEnricher,
+            _rollupRecorder,
+            _selfFootprintMeter);
         _monitorLoop.Start();
 
         // SMART wear sampling (ticket #5): hourly, on its own background loop,
@@ -184,7 +217,9 @@ public partial class App : Application
 
     /// <summary>
     /// Detection results arrive on the monitor loop's background thread; the
-    /// Simple view updates on the UI thread.
+    /// Simple view updates on the UI thread. The Self-footprint figure
+    /// (ticket #6) rides along: null while the meter is not measuring yet
+    /// (the footer then hides itself rather than show a fake zero).
     /// </summary>
     private void PublishResult(DetectionResult result)
     {
@@ -196,7 +231,8 @@ public partial class App : Application
         }
 
         bool driveSignalHealthy = sampler.DriveSignalHealthy;
-        window.Dispatcher.BeginInvoke(() => window.UpdateFromResult(result, driveSignalHealthy));
+        long? selfFootprintTodayBytes = _selfFootprintMeter?.TodayBytes;
+        window.Dispatcher.BeginInvoke(() => window.UpdateFromResult(result, driveSignalHealthy, selfFootprintTodayBytes));
     }
 
     private ContextMenu BuildTrayMenu()
@@ -338,6 +374,16 @@ public partial class App : Application
         _idleDetector = null;
         _sampler?.Dispose();
         _sampler = null;
+
+        // Ticket #6: flush pending rollup rows and the Self-footprint total
+        // before closing the database (history survives the restart). The
+        // incident store rides along (same object as the rollup store).
+        _rollupRecorder?.FlushPending(DateTimeOffset.UtcNow);
+        _rollupRecorder = null;
+        _selfFootprintMeter?.Dispose();
+        _selfFootprintMeter = null;
+        _sqliteStore?.Dispose();
+        _sqliteStore = null;
     }
 
     protected override void OnExit(ExitEventArgs e)

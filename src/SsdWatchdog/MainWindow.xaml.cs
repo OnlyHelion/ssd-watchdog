@@ -30,11 +30,15 @@ public partial class MainWindow : Window
 
     /// <summary>
     /// Projects one DetectionResult onto the Simple view: verdict line,
-    /// per-drive rows, named problems and early warnings (ticket #4), and the
-    /// honest note while data is still gathering (or when drive activity
-    /// cannot be read at all).
+    /// per-drive rows, named problems and early warnings (ticket #4), the
+    /// Self-footprint footer (ticket #6), and the honest note while data is
+    /// still gathering (or when drive activity cannot be read at all).
     /// </summary>
-    public void UpdateFromResult(DetectionResult result, bool driveSignalHealthy)
+    /// <param name="selfFootprintTodayBytes">
+    /// Bytes this app has written since local midnight; null while the meter
+    /// is not measuring (the footer hides itself rather than show a fake zero).
+    /// </param>
+    public void UpdateFromResult(DetectionResult result, bool driveSignalHealthy, long? selfFootprintTodayBytes = null)
     {
         var affected = result.DriveStatuses
             .Where(s => s.State != DriveState.Healthy)
@@ -97,6 +101,18 @@ public partial class MainWindow : Window
         DriveNote.Text = driveSignalHealthy
             ? SimpleViewCopy.GatheringNote
             : SimpleViewCopy.UnavailableNote;
+
+        // Self-footprint footer (ticket #6): the plain-language figure once
+        // the meter measures, hidden until then.
+        if (selfFootprintTodayBytes is long footprintBytes)
+        {
+            SelfFootprintText.Text = SimpleViewCopy.SelfFootprintLine(footprintBytes);
+            SelfFootprintText.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            SelfFootprintText.Visibility = Visibility.Collapsed;
+        }
     }
 
     /// <summary>Really close the app (tray menu Exit).</summary>
