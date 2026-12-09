@@ -81,6 +81,17 @@ public class AdvancedViewCopyTests
     public void TrendTextFollowsThePrototypeVocabulary(TrendMark mark, string expected) =>
         Assert.Equal(expected, AdvancedViewCopy.TrendText(mark));
 
+    [Theory]
+    [InlineData(1.8, "1.8", "TB/day now")]
+    [InlineData(0.018, "18", "GB/day now")]    // below 0.1 TB: the honest unit is GB
+    [InlineData(0.0, "0", "GB/day now")]
+    public void TbPerDayNowSwitchesToTheHonestUnit(double tbPerDay, string value, string unit)
+    {
+        var (actualValue, actualUnit) = AdvancedViewCopy.TbPerDayNow(tbPerDay);
+        Assert.Equal(value, actualValue);
+        Assert.Equal(unit, actualUnit);
+    }
+
     // ---------- sparkline geometry (A1 drive-card 7-day spark; prototype spark()) ----------
 
     [Fact]

@@ -17,11 +17,6 @@ public static class SimpleViewPlaceholder
 
     public const string BrandTagline = "keeps an eye on what writes to your drives";
 
-    /// <summary>Shown when the user opens the Advanced view toggle before it has data.</summary>
-    public const string AdvancedNote =
-        "The Advanced view - detailed figures, history, and the watchdog's own footprint - " +
-        "arrives in a later update.";
-
     /// <summary>Footer line: privacy stance in plain language.</summary>
     public const string FooterLine =
         "Nothing you see here ever leaves your PC. Free and open source.";

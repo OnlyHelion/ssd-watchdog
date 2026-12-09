@@ -1,0 +1,601 @@
+using System.Diagnostics;
+using System.Windows;
+using System.Windows.Media;
+using SsdWatchdog.Detection;
+using SsdWatchdog.Monitoring;
+using SsdWatchdog.Persistence;
+using SsdWatchdog.Signatures;
+using SsdWatchdog.Smart;
+
+namespace SsdWatchdog;
+
+/// <summary>
+/// The Advanced view's data (ticket #8): presentation-only view-models and
+/// the pure factory that projects one <see cref="UiSnapshot"/> onto them.
+/// All detection logic stays in the Detection Engine; all words and figures
+/// come from the tested copy seam (<see cref="AdvancedViewCopy"/>). The A1
+/// dashboard's geometry constants (ring size/stroke, sparkline box) mirror
+/// the prototype/ui-variations design source.
+/// </summary>
+public sealed class AdvancedViewData
+{
+    // ---------- A1 ring geometry (prototype va1Ring: size 58, stroke 7) ----------
+
+    /// <summary>Ellipse layout size: the stroke is centred on the path, so 58 - 7 = 51.</summary>
+    public const double RingEllipseSize = 58 - 7;
+
+    /// <summary>Ring stroke thickness (px).</summary>
+    public const double RingStroke = 7;
+
+    /// <summary>The path radius: (58 - 7) / 2.</summary>
+    private const double RingPathRadius = (58 - RingStroke) / 2;
+
+    /// <summary>
+    /// The full circumference in WPF StrokeDashArray units. GOTCHA: WPF dash
+    /// values are multiples of the pen thickness, not user units - the SVG's
+    /// 160.2 user units / 7 = ~22.89 dash-units. Getting this wrong is the
+    /// classic "ring shows the wrong fraction" bug.
+    /// </summary>
+    private const double RingDashCircumference = 2 * Math.PI * RingPathRadius / RingStroke;
+
+    /// <summary>Decimal terabyte (10^12 bytes) - the drive figures' unit.</summary>
+    private const double TbBytes = 1_000_000_000_000;
+
+    /// <summary>Decimal gigabyte (10^9 bytes) - the leaderboard's unit.</summary>
+    private const double GbBytes = 1_000_000_000;
+
+    /// <summary>How many leaderboard rows the dashboard shows.</summary>
+    private const int MaxWriterRows = 8;
+
+    /// <summary>How many days of drive history feed the sparkline (today included).</summary>
+    private const int SparklineDays = 7;
+
+    /// <summary>This app's process name (PDH instance form), for the Self-footprint chip.</summary>
+    private static readonly string SelfProcessName = Normalize(Process.GetCurrentProcess().ProcessName);
+
+    // ---------- the aggregate ----------
+
+    public IReadOnlyList<LiveWriterViewModel> LiveWriters { get; init; } = [];
+
+    public string LiveTotalText { get; init; } = string.Empty;
+
+    public IReadOnlyList<DriveCardViewModel> DriveCards { get; init; } = [];
+
+    public IReadOnlyList<WriterRowViewModel> Writers { get; init; } = [];
+
+    public IReadOnlyList<IncidentRowViewModel> Incidents { get; init; } = [];
+
+    public IReadOnlyList<AdvancedExposureRowViewModel> Exposures { get; init; } = [];
+
+    public SelfFootprintViewModel SelfFootprint { get; init; } = new();
+
+    /// <summary>
+    /// Projects one snapshot onto the dashboard. <paramref name="softwareNoteFor"/>
+    /// resolves a Signature id to its plain-language note (e.g. "known NVIDIA
+    /// graphics driver bug") for the timeline's Signature titles; null when the
+    /// feed no longer carries the Signature (graceful degradation, ticket #7).
+    /// </summary>
+    public static AdvancedViewData Build(UiSnapshot snapshot, Func<string?, string?> softwareNoteFor) => new()
+    {
+        LiveWriters = BuildLiveWriters(snapshot.Live),
+        LiveTotalText = BuildLiveTotalText(snapshot.Live),
+        DriveCards = BuildDriveCards(snapshot),
+        Writers = BuildWriters(snapshot),
+        Incidents = BuildTimeline(snapshot.Timeline, softwareNoteFor),
+        Exposures = BuildExposures(snapshot.Result.Exposures),
+        SelfFootprint = BuildSelfFootprint(snapshot),
+    };
+
+    /// <summary>
+    /// The incident timeline rows (newest first - the engine's ordering), also
+    /// used for the immediate refresh after a dismissal.
+    /// </summary>
+    public static IReadOnlyList<IncidentRowViewModel> BuildTimeline(
+        IReadOnlyList<IncidentEpisode> timeline,
+        Func<string?, string?> softwareNoteFor) =>
+        timeline
+            .Select(episode => new IncidentRowViewModel
+            {
+                IncidentId = episode.IncidentId,
+                TimeText = AdvancedViewCopy.FormatTimelineTime(episode.OpenedUtc),
+                DriveText = episode.Drive,
+                MetaPrefix = episode.Drive is { } drive
+                    ? $"{AdvancedViewCopy.FormatTimelineTime(episode.OpenedUtc)} · drive {drive}"
+                    : AdvancedViewCopy.FormatTimelineTime(episode.OpenedUtc),
+                KindText = AdvancedViewCopy.IncidentKindText(episode.Rule),
+                KindIsSignature = episode.Rule == IncidentRule.SignatureMatch,
+                SeverityWord = AdvancedViewCopy.IncidentSeverityWord(episode.Severity, episode.IsOpen),
+                SeverityBrushKey = SeverityBrushKey(episode),
+                DotBrushKey = SeverityBrushKey(episode),
+                Title = AdvancedViewCopy.IncidentTitle(episode, softwareNoteFor(episode.SignatureId)),
+                Body = AdvancedViewCopy.IncidentBody(episode),
+                LifecycleLine = AdvancedViewCopy.IncidentLifecycleLine(episode, AdvancedViewCopy.FormatTimelineTime),
+                IsOpen = episode.IsOpen,
+            })
+            .ToList();
+
+    // ---------- live strip ("Writing now") ----------
+
+    private static IReadOnlyList<LiveWriterViewModel> BuildLiveWriters(LiveWritesSnapshot live) =>
+        live.Processes
+            .Where(p => p.BytesPerSecond > 0)
+            .OrderByDescending(p => p.BytesPerSecond)
+            .ThenBy(p => p.ProcessName, StringComparer.OrdinalIgnoreCase)
+            .Take(5)
+            .Select(p => new LiveWriterViewModel
+            {
+                Name = p.ProcessName,
+                MbPerSecText = AdvancedViewCopy.FormatMbPerSecondValue(p.BytesPerSecond),
+                IsWritingWhileIdle = live.IsIdle,
+            })
+            .ToList();
+
+    private static string BuildLiveTotalText(LiveWritesSnapshot live)
+    {
+        double totalBytesPerSecond = live.Processes.Sum(p => p.BytesPerSecond);
+        return $"{AdvancedViewCopy.FormatMbPerSecondValue(totalBytesPerSecond)} MB/s";
+    }
+
+    // ---------- drive cards ----------
+
+    private static IReadOnlyList<DriveCardViewModel> BuildDriveCards(UiSnapshot snapshot)
+    {
+        // Today's UTC day index (drive_days keys are epoch days).
+        long todayUtc = (snapshot.Result.Timestamp.UtcDateTime.Date - DateTime.UnixEpoch).Days;
+
+        return snapshot.Result.DriveStatuses
+            .OrderBy(s => s.Drive, StringComparer.OrdinalIgnoreCase)
+            .Select(status => BuildDriveCard(status, snapshot.DriveDays, todayUtc))
+            .ToList();
+    }
+
+    private static DriveCardViewModel BuildDriveCard(
+        DriveStatus status,
+        IReadOnlyList<DriveDayRollup> driveDays,
+        long todayUtc)
+    {
+        var card = new DriveCardViewModel { Drive = status.Drive };
+        WearInfo? wear = status.Wear;
+
+        if (wear is not null)
+        {
+            card.ModelName = wear.ModelName;
+            card.InterfaceTag = wear.Protocol switch
+            {
+                SmartDeviceProtocol.Nvme => "NVMe",
+                SmartDeviceProtocol.Ata => "ATA",
+                _ => null,
+            };
+
+            if (!wear.SmartAvailable)
+            {
+                card.NoteText = AdvancedViewCopy.WearUnavailableNote;
+            }
+            else if (wear.PercentOfRatedEndurance is { } percent)
+            {
+                // The TBW path: ring + numeral at the prototype's thresholds.
+                card.HasRing = true;
+                card.WearPercentText = AdvancedViewCopy.FormatWearPercent(percent);
+                card.RingClass = AdvancedViewCopy.ClassifyWearRing(percent);
+                double fill = AdvancedViewCopy.RingFillFraction(percent);
+                card.RingDash = new DoubleCollection
+                {
+                    fill * RingDashCircumference,
+                    RingDashCircumference, // one full circumference guarantees a single dash
+                };
+                card.TbwSubLabel = wear.RatedTbwTb is { } rated
+                    ? AdvancedViewCopy.TbwSubLabel(rated)
+                    : AdvancedViewCopy.RatedEnduranceSubLabel;
+                card.RingAutomationName =
+                    $"{card.WearPercentText} percent of TBW rating used";
+                card.FactsLine = AdvancedViewCopy.TbwFactsLine(wear);
+            }
+            else if (wear.WrittenTb is { } writtenTb)
+            {
+                // The HDD path: written total, no ring (the prototype's fallback).
+                card.HasWrittenTotal = true;
+                card.WrittenTotalText = AdvancedViewCopy.FormatTbTotal(writtenTb);
+                card.WrittenTotalSubLabel = "written total · no TBW rating";
+                card.FactsLine = AdvancedViewCopy.HddFactsLine(wear);
+            }
+            else
+            {
+                card.NoteText = AdvancedViewCopy.NoWearFiguresNote;
+                card.FactsLine = AdvancedViewCopy.HddFactsLine(wear);
+            }
+        }
+        else
+        {
+            // Before the first hourly SMART sample: no honest figure yet.
+            card.NoteText = AdvancedViewCopy.WearPendingNote;
+        }
+
+        // Trend + sparkline from the stored per-drive/day totals.
+        var rows = driveDays
+            .Where(r => string.Equals(r.Drive, status.Drive, StringComparison.OrdinalIgnoreCase))
+            .OrderBy(r => r.DayUtc)
+            .ToList();
+
+        if (rows.Count > 0)
+        {
+            var completeDays = rows
+                .Where(r => r.DayUtc < todayUtc)
+                .Select(r => r.WriteBytes / TbBytes)
+                .ToList();
+
+            TrendMark trend = AdvancedViewCopy.EvaluateTrend(completeDays);
+            card.Trend = trend;
+            card.TrendText = AdvancedViewCopy.TrendText(trend);
+            card.HasTrend = trend != TrendMark.None;
+
+            // Today's row may not exist yet (nothing flushed today): an honest
+            // zero, never a fabricated figure.
+            double todayTb = rows
+                .Where(r => r.DayUtc == todayUtc)
+                .Select(r => r.WriteBytes / TbBytes)
+                .DefaultIfEmpty(0)
+                .First();
+
+            var series = new List<double>(completeDays) { todayTb };
+            series = series.TakeLast(SparklineDays).ToList();
+
+            var points = AdvancedViewCopy.SparklinePoints(series, 70, 20);
+            if (points.Count >= 2)
+            {
+                card.HasSparkline = true;
+                card.SparklinePoints = new PointCollection(points.Select(p => new Point(p.X, p.Y)));
+            }
+
+            var (value, unit) = AdvancedViewCopy.TbPerDayNow(todayTb);
+            card.TodayRateValue = value;
+            card.TodayRateUnit = unit;
+            card.HasTodayRate = true;
+        }
+
+        card.AutomationName = BuildDriveCardAutomationName(card);
+        return card;
+    }
+
+    private static string BuildDriveCardAutomationName(DriveCardViewModel card)
+    {
+        string figure = card.HasRing
+            ? $"{card.WearPercentText}% of TBW rating used"
+            : card.HasWrittenTotal
+                ? $"{card.WrittenTotalText} written total"
+                : card.NoteText ?? "no wear data";
+        return $"{card.Drive} drive - {figure}";
+    }
+
+    // ---------- top-writers leaderboard ----------
+
+    private static IReadOnlyList<WriterRowViewModel> BuildWriters(UiSnapshot snapshot)
+    {
+        var totals = snapshot.ProcessTotals.Take(MaxWriterRows).ToList();
+        double maxGbPerDay = totals.Count > 0
+            ? totals.Max(t => t.WriteBytes) / GbBytes
+            : 0;
+
+        var allowlisted = new HashSet<string>(
+            snapshot.Result.AllowlistedWritersActive.Select(Normalize),
+            StringComparer.OrdinalIgnoreCase);
+
+        var matchesByProcess = new Dictionary<string, SignatureMatch>(StringComparer.OrdinalIgnoreCase);
+        foreach (var match in snapshot.Result.SignatureMatches)
+        {
+            matchesByProcess[Normalize(match.Process)] = match;
+        }
+
+        var anomalyWriters = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var episode in snapshot.Timeline)
+        {
+            if (episode.IsOpen && episode.Rule != IncidentRule.SignatureMatch)
+            {
+                anomalyWriters.Add(Normalize(episode.TopWriterProcess));
+            }
+        }
+
+        var liveRates = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+        foreach (var p in snapshot.Live.Processes)
+        {
+            liveRates[Normalize(p.ProcessName)] = p.BytesPerSecond;
+        }
+
+        return totals
+            .Select(t =>
+            {
+                string normalized = Normalize(t.ProcessName);
+                double gbPerDay = t.WriteBytes / GbBytes;
+                double mbPerSec = liveRates.GetValueOrDefault(normalized);
+                bool writingWhileIdle = snapshot.Live.IsIdle && mbPerSec > 0;
+
+                SignatureMatch? match = matchesByProcess.GetValueOrDefault(normalized);
+
+                string chipText = allowlisted.Contains(normalized)
+                    ? AdvancedViewCopy.ChipAllowlisted
+                    : match is not null
+                        ? AdvancedViewCopy.ChipSignatureMatch
+                        : anomalyWriters.Contains(normalized)
+                            ? AdvancedViewCopy.ChipAnomaly
+                            : normalized == SelfProcessName
+                                ? AdvancedViewCopy.ChipSelf
+                                : AdvancedViewCopy.ChipContext;
+
+                string chipKey = chipText switch
+                {
+                    AdvancedViewCopy.ChipSignatureMatch => "Sig",
+                    AdvancedViewCopy.ChipAnomaly => "Anomaly",
+                    AdvancedViewCopy.ChipSelf => "Self",
+                    AdvancedViewCopy.ChipAllowlisted => "Allow",
+                    _ => "Allow", // Context shares the grey chip
+                };
+
+                return new WriterRowViewModel
+                {
+                    Name = t.ProcessName,
+                    ChipText = chipText,
+                    ChipKey = chipKey,
+                    IsWritingWhileIdle = writingWhileIdle,
+                    GbPerDayText = AdvancedViewCopy.FormatGbPerDayValue(t.WriteBytes),
+                    BarFraction = AdvancedViewCopy.BarFraction(gbPerDay, maxGbPerDay),
+                    BarIsIdle = writingWhileIdle,
+                    MbPerSecText = AdvancedViewCopy.FormatMbPerSecondValue(mbPerSec),
+                    SignatureLine = match is null
+                        ? null
+                        : $"{SimpleViewCopy.NamedProblemTitle(match)} - {match.FixAction}",
+                };
+            })
+            .ToList();
+    }
+
+    // ---------- exposure table ----------
+
+    private static IReadOnlyList<AdvancedExposureRowViewModel> BuildExposures(
+        IReadOnlyList<ExposureResult> exposures) =>
+        exposures
+            .Select(e => new AdvancedExposureRowViewModel
+            {
+                InstalledAs = e.InstalledAs,
+                Version = e.Version,
+                AffectedRange = e.AffectedRange,
+                StateWord = AdvancedViewCopy.ExposureStateWord(e.VendorConfirmed),
+                StateIsAffected = e.VendorConfirmed,
+                FixAction = e.FixAction,
+            })
+            .ToList();
+
+    // ---------- Self-footprint ----------
+
+    private static SelfFootprintViewModel BuildSelfFootprint(UiSnapshot snapshot)
+    {
+        long totalBytes = snapshot.SelfFootprintDays.Sum(d => d.WriteBytes);
+
+        return new SelfFootprintViewModel
+        {
+            HasToday = snapshot.SelfFootprintTodayBytes is { } today,
+            TodayValue = snapshot.SelfFootprintTodayBytes is { } todayBytes
+                ? AdvancedViewCopy.FootprintTodayValue(todayBytes)
+                : string.Empty,
+            TodayUnit = snapshot.SelfFootprintTodayBytes is { } todayBytesForUnit
+                ? AdvancedViewCopy.FootprintTodayUnit(todayBytesForUnit)
+                : string.Empty,
+            HasTotal = snapshot.SelfFootprintDays.Count > 0,
+            TotalValue = AdvancedViewCopy.FootprintTotalValue(totalBytes),
+            TotalUnit = AdvancedViewCopy.FootprintTotalUnit(totalBytes, snapshot.SelfFootprintDays.Count),
+            Note = AdvancedViewCopy.SelfFootprintNote,
+        };
+    }
+
+    private static string SeverityBrushKey(IncidentEpisode episode)
+    {
+        if (!episode.IsOpen)
+        {
+            return "HealthyBrush"; // resolved: green
+        }
+
+        return episode.Severity == IncidentSeverity.KnownProblem
+            ? "ProblemBrush" // active known problem: red
+            : "AmberBrush";   // open anomaly: amber
+    }
+
+    private static string Normalize(string processName) => SignatureMatcher.NormalizeProcessName(processName);
+}
+
+/// <summary>One "Writing now" strip entry (ticket #8).</summary>
+public sealed class LiveWriterViewModel
+{
+    public required string Name { get; init; }
+
+    public required string MbPerSecText { get; init; }
+
+    /// <summary>The strip's display text: "chrome 4.1 MB/s".</summary>
+    public string RateText => $"{Name} {MbPerSecText} MB/s";
+
+    /// <summary>True when the PC is idle and this process is writing anyway (amber).</summary>
+    public required bool IsWritingWhileIdle { get; init; }
+
+    public override string ToString() =>
+        IsWritingWhileIdle ? $"{RateText} idle" : RateText;
+}
+
+/// <summary>
+/// One drive card (ticket #8): the wear ring/numeral (or the HDD written
+/// total), the facts line, and the TB/day trend + sparkline. All figures
+/// come from the copy seam; the ring's dash geometry is precomputed here
+/// (WPF StrokeDashArray units - see <see cref="AdvancedViewData"/> remarks).
+/// </summary>
+public sealed class DriveCardViewModel
+{
+    public required string Drive { get; set; }
+
+    public string ModelName { get; set; } = string.Empty;
+
+    /// <summary>The interface tag ("NVMe"/"ATA"); null hides the tag.</summary>
+    public string? InterfaceTag { get; set; }
+
+    // --- ring path (percentage of rated endurance known) ---
+
+    public bool HasRing { get; set; }
+
+    public string WearPercentText { get; set; } = string.Empty;
+
+    public WearRingClass RingClass { get; set; }
+
+    /// <summary>StrokeDashArray: [filled dash-units, full circumference].</summary>
+    public DoubleCollection RingDash { get; set; } = new();
+
+    public string? TbwSubLabel { get; set; }
+
+    /// <summary>The ring's automation name (port of the SVG aria-label): the value is always labelled.</summary>
+    public string RingAutomationName { get; set; } = string.Empty;
+
+    // --- HDD fallback path (no TBW rating) ---
+
+    public bool HasWrittenTotal { get; set; }
+
+    public string WrittenTotalText { get; set; } = string.Empty;
+
+    public string? WrittenTotalSubLabel { get; set; }
+
+    // --- shared ---
+
+    public string? FactsLine { get; set; }
+
+    public string? NoteText { get; set; }
+
+    public bool HasTrend { get; set; }
+
+    public TrendMark Trend { get; set; }
+
+    public string TrendText { get; set; } = string.Empty;
+
+    public bool HasSparkline { get; set; }
+
+    public PointCollection SparklinePoints { get; set; } = new();
+
+    public bool HasTodayRate { get; set; }
+
+    public string TodayRateValue { get; set; } = string.Empty;
+
+    public string TodayRateUnit { get; set; } = string.Empty;
+
+    public string AutomationName { get; set; } = string.Empty;
+
+    public override string ToString() => AutomationName;
+}
+
+/// <summary>One top-writers leaderboard row (ticket #8).</summary>
+public sealed class WriterRowViewModel
+{
+    public required string Name { get; init; }
+
+    /// <summary>The status chip text ("Signature match"/"Anomaly"/"Allowlisted"/"Self-footprint"/"Context").</summary>
+    public required string ChipText { get; init; }
+
+    /// <summary>Chip style key: Sig/Anomaly/Self/Allow.</summary>
+    public required string ChipKey { get; init; }
+
+    /// <summary>Writing while the PC is idle right now (amber bar + badge).</summary>
+    public required bool IsWritingWhileIdle { get; init; }
+
+    public required string GbPerDayText { get; init; }
+
+    /// <summary>Bar fill as a fraction of the track (this writer over the top writer).</summary>
+    public required double BarFraction { get; init; }
+
+    /// <summary>Track column widths: the fill's share and the remainder (star units - no converters).</summary>
+    public System.Windows.GridLength BarFilledColumn => new(Math.Max(BarFraction, 0), GridUnitType.Star);
+
+    public System.Windows.GridLength BarRemainderColumn => new(Math.Max(1 - BarFraction, 0), GridUnitType.Star);
+
+    /// <summary>True when the bar is amber (idle writer).</summary>
+    public required bool BarIsIdle { get; init; }
+
+    public required string MbPerSecText { get; init; }
+
+    /// <summary>The blue Signature line (named bug + fix action), when the writer has an active match.</summary>
+    public string? SignatureLine { get; init; }
+
+    public string AutomationName => $"{Name} - {GbPerDayText} GB/day";
+
+    public override string ToString() => AutomationName;
+}
+
+/// <summary>One incident-timeline row (ticket #8): lifecycle marks + dismiss.</summary>
+public sealed class IncidentRowViewModel
+{
+    public required string IncidentId { get; init; }
+
+    public required string TimeText { get; init; }
+
+    public string? DriveText { get; init; }
+
+    /// <summary>The meta line's leading text: "Dec 9, 14:32" or "Dec 9, 14:32 · drive C:".</summary>
+    public required string MetaPrefix { get; init; }
+
+    public required string KindText { get; init; }
+
+    public required bool KindIsSignature { get; init; }
+
+    public required string SeverityWord { get; init; }
+
+    /// <summary>Resource key for the severity word + dot colour.</summary>
+    public required string SeverityBrushKey { get; init; }
+
+    public required string DotBrushKey { get; init; }
+
+    public required string Title { get; init; }
+
+    public required string Body { get; init; }
+
+    public required string LifecycleLine { get; init; }
+
+    /// <summary>Open episodes can be dismissed (wired to the engine's Dismiss).</summary>
+    public required bool IsOpen { get; init; }
+
+    public string AutomationName => $"{Title} - {SeverityWord}";
+
+    public override string ToString() => AutomationName;
+}
+
+/// <summary>One Advanced-view exposure table row (ticket #8): the installed
+/// software, its version, the affected range, the state word, and the fix.</summary>
+public sealed class AdvancedExposureRowViewModel
+{
+    public required string InstalledAs { get; init; }
+
+    public required string Version { get; init; }
+
+    public string? AffectedRange { get; init; }
+
+    public required string StateWord { get; init; }
+
+    /// <summary>True = AFFECTED (red, vendor-confirmed); false = WATCH (amber, report-based).</summary>
+    public required bool StateIsAffected { get; init; }
+
+    public required string FixAction { get; init; }
+
+    public string AutomationName => $"{InstalledAs} {Version} - {StateWord}";
+
+    public override string ToString() => AutomationName;
+}
+
+/// <summary>One Self-footprint panel figure set (ticket #8, user story 32).</summary>
+public sealed class SelfFootprintViewModel
+{
+    public bool HasToday { get; init; }
+
+    public string TodayValue { get; init; } = string.Empty;
+
+    public string TodayUnit { get; init; } = string.Empty;
+
+    public bool HasTotal { get; init; }
+
+    public string TotalValue { get; init; } = string.Empty;
+
+    public string TotalUnit { get; init; } = string.Empty;
+
+    /// <summary>The dogfooding claim: measured with the same counters it watches.</summary>
+    public string Note { get; init; } = string.Empty;
+
+    public override string ToString() => HasToday ? $"{TodayValue} {TodayUnit}" : "Self-footprint";
+}
