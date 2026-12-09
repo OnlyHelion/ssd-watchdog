@@ -12,6 +12,10 @@ _Avoid_: expert mode, detail mode
 The user-curated list of known-normal writers. An allowlisted writer's activity is never flagged as a **Runaway writer** and never raises an **Incident**, but it stays visible in the app - suppressed, not hidden.
 _Avoid_: whitelist, exclusion list, trusted list
 
+**Anomaly**:
+The generic kind of **Incident** - a sustained idle write or a daily budget overrun - that no **Signature** confirms. The Advanced view's timeline labels it with an amber "Anomaly" chip; a Signature-confirmed problem shows red as a known problem instead.
+_Avoid_: rule (an incident's cause is its **kind**; "rule" belongs to **Signature** vocabulary)
+
 **Deep scan**:
 An opt-in attribution tier that pins a process's writes to the exact files and volumes they land on, as opposed to the always-on approximate rate tier.
 _Avoid_: ETW mode, full scan, trace mode

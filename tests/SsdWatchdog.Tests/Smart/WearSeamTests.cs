@@ -506,7 +506,7 @@ public class WearSeamTests
         var result = engine.Advance(new ObservationBatch([], drives, IsIdle: true)); // window exceeded
 
         var incident = Assert.Single(result.NewIncidents);
-        Assert.Equal(IncidentRule.SustainedIdleWrite, incident.Rule);
+        Assert.Equal(IncidentKind.SustainedIdleWrite, incident.Kind);
         var status = Assert.Single(result.DriveStatuses);
         Assert.Equal(DriveState.WritingTooMuch, status.State);
         Assert.NotNull(status.Wear);
@@ -537,6 +537,7 @@ public class WearSeamTests
         Assert.Equal("/dev/sde", report.DeviceName);
         Assert.Equal("Samsung SSD 990 EVO Plus 2TB", report.ModelName);
         Assert.Equal(SmartDeviceProtocol.Nvme, report.Protocol);
+        Assert.Null(report.Drive); // unmapped: the named-devices section's subject
         Assert.Equal(0, report.Wear.PercentOfRatedEndurance);
         Assert.Equal(clock.Now, report.SampledAt);
     }
@@ -564,6 +565,7 @@ public class WearSeamTests
 
         Assert.Equal(7, result.DriveStatuses.Single(s => s.Drive == "C:").Wear!.PercentOfRatedEndurance);
         Assert.Null(result.DriveStatuses.Single(s => s.Drive == "D:").Wear);
-        Assert.Single(engine.DeviceWearReports);
+        var report = Assert.Single(engine.DeviceWearReports);
+        Assert.Equal("C:", report.Drive); // the surviving report keeps its mapping
     }
 }

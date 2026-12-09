@@ -55,6 +55,11 @@ public partial class AdvancedDashboard : UserControl
         // Drive wear cards.
         DriveCardsList.ItemsSource = data.DriveCards;
 
+        // Named devices (code-review finding 7): devices no drive-letter card
+        // covers; the section hides when there are none.
+        NamedDevicesList.ItemsSource = data.NamedDevices;
+        NamedDevicesPanel.Visibility = data.NamedDevices.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+
         // Top-writers leaderboard.
         WritersList.ItemsSource = data.Writers;
         NoWritersNote.Visibility = data.Writers.Count == 0 ? Visibility.Visible : Visibility.Collapsed;

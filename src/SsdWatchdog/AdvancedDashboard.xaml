@@ -46,6 +46,7 @@
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
 
                 <!-- Header: title + generated sub-line + the live strip. -->
@@ -118,7 +119,8 @@
                 </Grid>
 
                 <!-- Drives grid: one card per drive (wear ring + figures, or
-                     the HDD written-total fallback). -->
+                     the HDD written-total fallback). Row 2 below carries the
+                     named-devices section (code-review finding 7). -->
                 <ItemsControl Grid.Row="1" x:Name="DriveCardsList" Margin="0,0,0,14">
                     <ItemsControl.ItemsPanel>
                         <ItemsPanelTemplate>
@@ -284,8 +286,137 @@
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
 
+                <!-- Named devices (code-review finding 7): per-device wear for
+                     devices NO drive-letter card covers (recovery-only disks,
+                     letters the mapping could not resolve). The card is the
+                     drive card's wear path under the device's name - no
+                     trend/sparkline (no drive-day rows exist for them: an
+                     honest omission). The whole section hides when there are
+                     none: on a fully mapped PC it simply is not there. -->
+                <StackPanel x:Name="NamedDevicesPanel" Grid.Row="2" Visibility="Collapsed" Margin="0,0,0,14">
+                    <TextBlock Text="{x:Static loc:AdvancedViewCopy.OtherDevicesHeading}"
+                               FontSize="12" FontWeight="Bold"
+                               Margin="2,0,2,8"
+                               Foreground="{StaticResource MutedTextBrush}" />
+                    <ItemsControl x:Name="NamedDevicesList">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <WrapPanel />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Background="{StaticResource CardBackgroundBrush}"
+                                        BorderBrush="{StaticResource CardBorderBrush}"
+                                        BorderThickness="1" CornerRadius="12"
+                                        Padding="16,18"
+                                        Width="264"
+                                        Margin="0,0,14,14"
+                                        AutomationProperties.Name="{Binding AutomationName}">
+                                    <StackPanel>
+                                        <!-- Head: device name + model + interface tag -->
+                                        <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+                                            <TextBlock Text="{Binding DeviceName}"
+                                                       FontSize="14" FontWeight="Bold"
+                                                       Foreground="{StaticResource AccentBlueBrush}"
+                                                       VerticalAlignment="Center" />
+                                            <TextBlock Text="{Binding ModelName}"
+                                                       FontSize="13" FontWeight="SemiBold"
+                                                       Margin="7,0,0,0"
+                                                       VerticalAlignment="Center"
+                                                       Visibility="{Binding ModelName, Converter={StaticResource StringToVisibilityConverter}}" />
+                                            <Border BorderBrush="{StaticResource SubtleBorderBrush}"
+                                                    BorderThickness="1" CornerRadius="4"
+                                                    Padding="6,0" Margin="7,0,0,0"
+                                                    VerticalAlignment="Center"
+                                                    Visibility="{Binding InterfaceTag, Converter={StaticResource StringToVisibilityConverter}}">
+                                                <TextBlock Text="{Binding InterfaceTag}"
+                                                           FontSize="10.5" FontWeight="Bold"
+                                                           Foreground="{StaticResource MutedTextBrush}" />
+                                            </Border>
+                                        </StackPanel>
+
+                                        <!-- Ring numeral + ring: the drive cards'
+                                             geometry (58px box, 7px stroke). -->
+                                        <Grid Margin="0,0,0,10"
+                                              Visibility="{Binding HasRing, Converter={StaticResource BoolToVisibilityConverter}}">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                                <TextBlock FontSize="30" FontWeight="Bold" LineHeight="30">
+                                                    <Run Text="{Binding WearPercentText}" /><Run Text="%" />
+                                                </TextBlock>
+                                                <TextBlock Text="{Binding TbwSubLabel}"
+                                                           FontSize="10.5" FontWeight="Bold"
+                                                           Margin="0,5,0,0"
+                                                           Foreground="{StaticResource MutedTextBrush}" />
+                                            </StackPanel>
+                                            <Grid Grid.Column="1" Width="58" Height="58"
+                                                  HorizontalAlignment="Right"
+                                                  AutomationProperties.Name="{Binding RingAutomationName}">
+                                                <Ellipse Width="51" Height="51"
+                                                         Stroke="{StaticResource CardBorderBrush}"
+                                                         StrokeThickness="7" />
+                                                <Ellipse Width="51" Height="51"
+                                                         StrokeThickness="7"
+                                                         StrokeDashArray="{Binding RingDash}"
+                                                         StrokeStartLineCap="Round"
+                                                         StrokeEndLineCap="Round"
+                                                         RenderTransformOrigin="0.5,0.5">
+                                                    <Ellipse.RenderTransform>
+                                                        <RotateTransform Angle="-90" />
+                                                    </Ellipse.RenderTransform>
+                                                    <Ellipse.Style>
+                                                        <Style TargetType="Ellipse">
+                                                            <Setter Property="Stroke" Value="{StaticResource AccentBlueBrush}" />
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding RingClass}" Value="Mid">
+                                                                    <Setter Property="Stroke" Value="{StaticResource AmberBrush}" />
+                                                                </DataTrigger>
+                                                                <DataTrigger Binding="{Binding RingClass}" Value="High">
+                                                                    <Setter Property="Stroke" Value="{StaticResource ProblemBrush}" />
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </Ellipse.Style>
+                                                </Ellipse>
+                                            </Grid>
+                                        </Grid>
+
+                                        <!-- HDD fallback: big written total, no ring. -->
+                                        <StackPanel Margin="0,0,0,10"
+                                                    Visibility="{Binding HasWrittenTotal, Converter={StaticResource BoolToVisibilityConverter}}">
+                                            <TextBlock Text="{Binding WrittenTotalText}"
+                                                       FontSize="30" FontWeight="Bold" LineHeight="30" />
+                                            <TextBlock Text="{Binding WrittenTotalSubLabel}"
+                                                       FontSize="10.5" FontWeight="Bold"
+                                                       Margin="0,5,0,0"
+                                                       Foreground="{StaticResource MutedTextBrush}" />
+                                        </StackPanel>
+
+                                        <!-- Honest notes (unreadable / nothing
+                                             numeric) + facts. No trend/sparkline. -->
+                                        <TextBlock Text="{Binding NoteText}"
+                                                   FontSize="12.5" TextWrapping="Wrap"
+                                                   Margin="0,0,0,5"
+                                                   Foreground="{StaticResource MutedTextBrush}"
+                                                   Visibility="{Binding NoteText, Converter={StaticResource StringToVisibilityConverter}}" />
+                                        <TextBlock Text="{Binding FactsLine}"
+                                                   FontSize="12.5" TextWrapping="Wrap"
+                                                   Margin="0,5,0,0"
+                                                   Foreground="{StaticResource MutedTextBrush}"
+                                                   Visibility="{Binding FactsLine, Converter={StaticResource StringToVisibilityConverter}}" />
+                                    </StackPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+
                 <!-- Two columns: top writers | incident timeline. -->
-                <Grid Grid.Row="2" Margin="0,0,0,14">
+                <Grid Grid.Row="3" Margin="0,0,0,14">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="5*" />
                         <ColumnDefinition Width="14" />
@@ -560,7 +691,7 @@
                 </Grid>
 
                 <!-- Two columns: exposure scan | Self-footprint. -->
-                <Grid Grid.Row="3">
+                <Grid Grid.Row="4">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="5*" />
                         <ColumnDefinition Width="14" />

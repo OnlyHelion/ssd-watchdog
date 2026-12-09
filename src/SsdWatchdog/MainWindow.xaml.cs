@@ -90,6 +90,41 @@ public partial class MainWindow : Window
             ? "HealthyBrush"
             : hasKnownProblem ? "ProblemBrush" : "AmberBrush");
 
+        // Named problems (ticket #4; code-review finding 5): each one a title
+        // + its single fix action, NESTED under the drive's row when the match
+        // names a drive that has a row. Matches without a drive (or with one
+        // the row list does not carry) stay in the residual KNOWN PROBLEMS
+        // panel - an honest fallback, never a silent drop.
+        var drivesWithRows = new HashSet<string>(
+            result.DriveStatuses.Select(s => s.Drive),
+            StringComparer.OrdinalIgnoreCase);
+
+        var problemsByDrive = new Dictionary<string, List<NamedProblemRowViewModel>>(StringComparer.OrdinalIgnoreCase);
+        var residualProblems = new List<NamedProblemRowViewModel>();
+        foreach (var m in result.SignatureMatches)
+        {
+            var problem = new NamedProblemRowViewModel
+            {
+                Title = SimpleViewCopy.NamedProblemTitle(m),
+                FixAction = SimpleViewCopy.NamedProblemDetail(m),
+            };
+
+            if (m.Drive is { } drive && drivesWithRows.Contains(drive))
+            {
+                if (!problemsByDrive.TryGetValue(drive, out var nested))
+                {
+                    nested = [];
+                    problemsByDrive[drive] = nested;
+                }
+
+                nested.Add(problem);
+            }
+            else
+            {
+                residualProblems.Add(problem);
+            }
+        }
+
         DriveList.ItemsSource = result.DriveStatuses
             .OrderBy(s => s.Drive, StringComparer.OrdinalIgnoreCase)
             .Select(s => new DriveRowViewModel
@@ -97,19 +132,12 @@ public partial class MainWindow : Window
                 Drive = s.Drive,
                 State = s.State,
                 WearSentence = s.Wear is { } wear ? WearCopy.WearSentence(wear) : null,
+                Problems = problemsByDrive.GetValueOrDefault(s.Drive) ?? [],
             })
             .ToList();
 
-        // Named problems (ticket #4): each one a title + its single fix action.
-        var namedProblems = result.SignatureMatches
-            .Select(m => new NamedProblemRowViewModel
-            {
-                Title = SimpleViewCopy.NamedProblemTitle(m),
-                FixAction = SimpleViewCopy.NamedProblemDetail(m),
-            })
-            .ToList();
-        KnownProblemsList.ItemsSource = namedProblems;
-        KnownProblemsPanel.Visibility = namedProblems.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        KnownProblemsList.ItemsSource = residualProblems;
+        KnownProblemsPanel.Visibility = residualProblems.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
 
         // Early warnings (ticket #4): installed versions inside affected ranges.
         var exposures = result.Exposures

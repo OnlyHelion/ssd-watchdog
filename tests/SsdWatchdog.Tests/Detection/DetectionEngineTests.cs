@@ -62,7 +62,7 @@ public class DetectionEngineTests
         h.Tick(processes, drives);
 
         var incident = Assert.Single(h.AllIncidents);
-        Assert.Equal(IncidentRule.SustainedIdleWrite, incident.Rule);
+        Assert.Equal(IncidentKind.SustainedIdleWrite, incident.Kind);
         Assert.Equal("C:", incident.Subject);
         Assert.Equal("C:", incident.Drive);
         Assert.Equal("chrome.exe", incident.TopWriterProcess);
@@ -188,16 +188,23 @@ public class DetectionEngineTests
         var step = TimeSpan.FromSeconds(60);
 
         h.RunTicks(17, processes, drives, step: step);
-        Assert.Empty(h.AllIncidents);
+
+        // DELIBERATE UPDATE (code-review finding 2): the idle writer is also
+        // above the idle threshold, so the per-process sustained rule names it
+        // on the 11th tick (10 min at 100 MB/s) - the drive stays quiet, so no
+        // drive episode exists. The budget incident joins when it crosses.
+        var sustained = Assert.Single(h.AllIncidents, i => i.Kind == IncidentKind.SustainedIdleWrite);
+        Assert.Equal("sustained-idle-write:backup.exe", sustained.Id);
+        Assert.DoesNotContain(h.AllIncidents, i => i.Kind == IncidentKind.DailyBudgetExceeded);
 
         h.Tick(processes, drives, step: step);
 
-        var incident = Assert.Single(h.AllIncidents);
-        Assert.Equal(IncidentRule.DailyBudgetExceeded, incident.Rule);
+        var incident = Assert.Single(h.AllIncidents, i => i.Kind == IncidentKind.DailyBudgetExceeded);
         Assert.Equal("backup.exe", incident.Subject);
         Assert.Equal("backup.exe", incident.TopWriterProcess);
         Assert.Null(incident.Drive);
-        Assert.Single(h.AllAlerts);
+        Assert.Equal(2, h.AllIncidents.Count);
+        Assert.Equal(2, h.AllAlerts.Count); // one notification per incident
     }
 
     [Fact]
@@ -211,15 +218,19 @@ public class DetectionEngineTests
         h.RunTicks(18, processes, drives, isIdle: false, step: step);
 
         var incident = Assert.Single(h.AllIncidents);
-        Assert.Equal(IncidentRule.DailyBudgetExceeded, incident.Rule);
+        Assert.Equal(IncidentKind.DailyBudgetExceeded, incident.Kind);
     }
 
     [Fact]
     public void SteadyWriterUnderBudgetNeverRaisesAnIncident()
     {
         var h = new EngineHarness();
-        // 1 MB/s around the clock for 25 h is ~86 GB, under the 100 GB budget.
-        var processes = new[] { new ProcessWriteRate("pagefile.sys", 1_000_000) };
+        // DELIBERATE UPDATE (code-review finding 2): 0.9 MB/s around the clock
+        // for 25 h is ~81 GB, under the 100 GB budget - and below the 1 MB/s
+        // idle threshold, so the per-process sustained rule stays out of this
+        // test's budget-rule intent (at exactly 1 MB/s the writer would also
+        // trip the sustained rule).
+        var processes = new[] { new ProcessWriteRate("pagefile.sys", 900_000) };
         var drives = new[] { new DriveWriteRate("C:", 900_000) }; // below the idle threshold
         var step = TimeSpan.FromSeconds(600);
 
@@ -504,6 +515,29 @@ public class DetectionEngineTests
         Assert.Empty(result.AllowlistedWritersActive);
     }
 
+    [Fact]
+    public void TheDefaultAllowlistSeedsSystemAsTheOnlySuppressedWriter()
+    {
+        // Code-review finding 3: the conservative default seed. System's
+        // writes (pagefile / hibernation file / crash dumps) are known-normal
+        // on an idle PC: suppressed from incidents and from writer candidacy,
+        // but still visible. Browsers are deliberately NOT seeded - the
+        // curated feed watches a browser extension as a real known bug.
+        var h = new EngineHarness(); // DetectionConfig.Defaults
+        var processes = new[]
+        {
+            new ProcessWriteRate("System#1", 5_000_000),  // seeded: suppressed, biggest writer
+            new ProcessWriteRate("chrome#1", 2_000_000),  // not seeded: stays a candidate
+        };
+        var drives = new[] { new DriveWriteRate("C:", 7_000_000) };
+
+        h.RunTicks(61, processes, drives);
+
+        var incident = Assert.Single(h.AllIncidents);
+        Assert.Equal("chrome#1", incident.TopWriterProcess); // System never becomes a candidate
+        Assert.Contains("System", h.Results[^1].AllowlistedWritersActive);
+    }
+
     // ---------- Slice 7: Simple-view drive status mapping ----------
 
     [Fact]
@@ -525,5 +559,79 @@ public class DetectionEngineTests
         h.Engine.Dismiss(c.ActiveIncidentIds[0]);
         h.Tick(processes, drives);
         Assert.Equal(DriveState.Healthy, h.Results[^1].DriveStatuses.Single(s => s.Drive == "C:").State);
+    }
+
+    // ---------- Slice 4b: bursty writers cross the budget on the true integral ----------
+
+    [Fact]
+    public void BurstyWriterCrossesTheBudgetOnTheTrueIntegral()
+    {
+        // REGRESSION LOCK (code-review finding 1): a bursty writer's budget
+        // total is the true integral of its bursts - each burst tick adds its
+        // own rate x interval, idle ticks add nothing - and the budget fires
+        // exactly when the true total crosses. Passes on the current formula
+        // (PDH interval averages capture bursts; probe-verified), so it pins
+        // the behaviour rather than driving a change.
+        var config = new DetectionConfig { DailyBudgetBytes = 2_500_000_000 }; // 2.5 GB
+        var h = new EngineHarness(config);
+        var burst = new ProcessWriteRate[] { new("bursty.exe", 100_000_000) }; // 1 GB per 10 s tick
+        var quiet = new ProcessWriteRate[] { new("bursty.exe", 0) };
+
+        h.Tick(burst); // primes (no chunk)
+        h.Tick(burst); // 1 GB
+        h.Tick(quiet); //  +0
+        h.Tick(burst); // 2 GB
+        h.Tick(quiet); //  +0
+        Assert.Empty(h.AllIncidents); // 2 GB < 2.5 GB
+
+        h.Tick(burst); // 3 GB > 2.5 GB -> fires
+        var incident = Assert.Single(h.AllIncidents);
+        Assert.Equal(IncidentKind.DailyBudgetExceeded, incident.Kind);
+        Assert.Equal("bursty.exe", incident.Subject);
+    }
+
+    // ---------- Slice 8: per-process sustained rule (code-review finding 2) ----------
+
+    [Fact]
+    public void ASustainedIdleWriterIsNamedPerProcessWhenNoDriveEpisodeFires()
+    {
+        // The drive-level rule needs a drive above the threshold in the batch.
+        // A process writing above the threshold while the PC is idle gets its
+        // own episode naming it even when no drive episode fires (writes
+        // landing on an unmapped device, or the counters disagreeing). v1 has
+        // no per-process drive attribution: the episode's drive stays null.
+        var h = new EngineHarness();
+        var processes = new[] { new ProcessWriteRate("backup.exe", 2 * OneMBps) };
+
+        h.RunTicks(61, processes); // no drives scripted: the drive rule can never fire
+
+        var incident = Assert.Single(h.AllIncidents);
+        Assert.Equal(IncidentKind.SustainedIdleWrite, incident.Kind);
+        Assert.Equal("sustained-idle-write:backup.exe", incident.Id);
+        Assert.Equal("backup.exe", incident.Subject);
+        Assert.Null(incident.Drive);
+        Assert.Equal("backup.exe", incident.TopWriterProcess);
+        Assert.Single(h.AllAlerts);
+    }
+
+    [Fact]
+    public void AWriterAlreadyNamedByTheDriveEpisodeDoesNotGetASecondNotification()
+    {
+        // Both rules see the same writer here (drive C: above the threshold,
+        // chrome above it too). The drive-level episode fires first and names
+        // the top writer; the per-process rule must not double-notify the
+        // same writer in the same tick - exactly one notification per
+        // condition. REGRESSION LOCK for the dedup guard: trivially passes
+        // before the per-process rule exists, fails without the guard.
+        var h = new EngineHarness();
+        var processes = new[] { new ProcessWriteRate("chrome.exe", 2 * OneMBps) };
+        var drives = new[] { new DriveWriteRate("C:", OneMBps) };
+
+        h.RunTicks(61, processes, drives);
+
+        var incident = Assert.Single(h.AllIncidents);
+        Assert.Equal("sustained-idle-write:C:", incident.Id);
+        Assert.Equal("chrome.exe", incident.TopWriterProcess);
+        Assert.Single(h.AllAlerts);
     }
 }

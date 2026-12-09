@@ -24,6 +24,64 @@ public static class SimpleViewCopy
         _ => $"Something is writing a lot to {affectedDrives.Count} of your drives.",
     };
 
+    // ---------- tray quick status (code-review finding 6) ----------
+
+    /// <summary>
+    /// The tray's quick-status states: the tooltip and icon reflect the live
+    /// verdict at a glance. Priority: a signature-confirmed problem beats
+    /// active excessive writing, which beats an early warning, which beats
+    /// all clear.
+    /// </summary>
+    public enum TrayStatus
+    {
+        /// <summary>Nothing needs attention (green check).</summary>
+        AllClear,
+
+        /// <summary>Installed software is inside a known affected range (amber).</summary>
+        EarlyWarning,
+
+        /// <summary>Drives are writing excessively (amber).</summary>
+        WritingTooMuch,
+
+        /// <summary>A signature-confirmed problem affects a drive (red).</summary>
+        KnownProblem,
+    }
+
+    /// <summary>
+    /// Classifies the tray status from the latest result: red when a
+    /// signature-confirmed problem affects a drive, amber when drives are
+    /// writing excessively, amber for an early warning (an installed version
+    /// inside a known affected range), green when nothing needs attention.
+    /// </summary>
+    public static TrayStatus ClassifyTrayStatus(IReadOnlyList<DriveState> driveStates, int exposureCount)
+    {
+        if (driveStates.Contains(DriveState.KnownProblem))
+        {
+            return TrayStatus.KnownProblem;
+        }
+
+        if (driveStates.Contains(DriveState.WritingTooMuch))
+        {
+            return TrayStatus.WritingTooMuch;
+        }
+
+        return exposureCount > 0 ? TrayStatus.EarlyWarning : TrayStatus.AllClear;
+    }
+
+    /// <summary>
+    /// The tray tooltip's verdict half (the App prefixes the brand name):
+    /// plain language, calm, honest - the same rules as every Simple-view
+    /// string. The excessive-writing verdict reuses the tested
+    /// <see cref="ProblemVerdict"/> wording, which names the affected drives.
+    /// </summary>
+    public static string TrayTooltip(TrayStatus status, IReadOnlyList<string> affectedDrives) => status switch
+    {
+        TrayStatus.KnownProblem => "A known problem is affecting your drives.",
+        TrayStatus.WritingTooMuch => ProblemVerdict(affectedDrives),
+        TrayStatus.EarlyWarning => "An early warning about software on your PC.",
+        _ => AllClearVerdict,
+    };
+
     /// <summary>Per-drive status words (ticket 3's exact words).</summary>
     public const string StatusHealthy = "Healthy";
     public const string StatusWritingTooMuch = "Writing too much";
@@ -50,22 +108,22 @@ public static class SimpleViewCopy
         : $"{count} allowlisted writers are writing - no action taken.";
 
     /// <summary>First toast line: what is happening, in plain language.</summary>
-    public static string ToastHeadline(Incident incident) => incident.Rule switch
+    public static string ToastHeadline(Incident incident) => incident.Kind switch
     {
-        IncidentRule.SustainedIdleWrite => incident.Drive is null
+        IncidentKind.SustainedIdleWrite => incident.Drive is null
             ? "Something is writing a lot while your PC was idle."
             : $"Something is writing a lot to your {incident.Drive} drive.",
-        IncidentRule.DailyBudgetExceeded => $"{incident.Subject} has written more than its usual amount today.",
+        IncidentKind.DailyBudgetExceeded => $"{incident.Subject} has written more than its usual amount today.",
         _ => "Something unusual is writing to your drives.",
     };
 
     /// <summary>Second toast line: who is behind it (or an honest "don't know").</summary>
-    public static string ToastBody(Incident incident, double dailyBudgetBytes) => incident.Rule switch
+    public static string ToastBody(Incident incident, double dailyBudgetBytes) => incident.Kind switch
     {
-        IncidentRule.SustainedIdleWrite => incident.TopWriterProcess == DetectionEngine.UnknownWriter
+        IncidentKind.SustainedIdleWrite => incident.TopWriterProcess == DetectionEngine.UnknownWriter
             ? "We couldn't pin down which program it was."
             : $"The biggest writer was {incident.TopWriterProcess}.",
-        IncidentRule.DailyBudgetExceeded => $"It used more than {FormatGigabytes(dailyBudgetBytes)} in a single day.",
+        IncidentKind.DailyBudgetExceeded => $"It used more than {FormatGigabytes(dailyBudgetBytes)} in a single day.",
         _ => "You can open SSD Watchdog to see what is happening.",
     };
 
@@ -98,6 +156,22 @@ public static class SimpleViewCopy
 
     /// <summary>Detail under a named problem: the one fix action (nothing else).</summary>
     public static string NamedProblemDetail(SignatureMatch match) => match.FixAction;
+
+    /// <summary>
+    /// The timeline's plain-language note for a Signature-confirmed incident:
+    /// "known &lt;software&gt; bug" for a vendor-confirmed bug, "reported
+    /// &lt;software&gt; problem" for a report-based one - the same wording
+    /// distinction as <see cref="NamedProblemTitle"/>, in the timeline's
+    /// lowercase form ("&lt;subject&gt; - &lt;note&gt;"). The templates live
+    /// in the copy seam, not the composition root (code-review finding 10);
+    /// they live HERE because the bug/problem wording distinction is ticket
+    /// #4's Simple-view convention and keeping both surfaces' templates
+    /// together is what stops them drifting apart.
+    /// </summary>
+    public static string SignatureNote(bool vendorConfirmed, string software) =>
+        vendorConfirmed
+            ? $"known {software} bug"
+            : $"reported {software} problem";
 
     /// <summary>Signature-match toast headline: names the bug (ticket #4, user story 10).</summary>
     public static string SignatureToastHeadline(SignatureMatch match) =>

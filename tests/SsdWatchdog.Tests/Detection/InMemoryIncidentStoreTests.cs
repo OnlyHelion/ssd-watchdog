@@ -16,7 +16,7 @@ public class InMemoryIncidentStoreTests
         DateTimeOffset? opened = null,
         DateTimeOffset? dismissed = null) => new(
             IncidentId: id,
-            Rule: IncidentRule.SustainedIdleWrite,
+            Kind: IncidentKind.SustainedIdleWrite,
             Subject: "C:",
             Drive: "C:",
             TopWriterProcess: "chrome.exe",

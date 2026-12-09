@@ -83,7 +83,7 @@
       "affectedVersions": [],
       "versionNames": [],
       "fix": {
-        "action": "Update the Razer audio app to the latest version, or close it if the writing continues."
+        "action": "Close the Razer audio app if the writing continues."
       },
       "sources": [
         "https://www.reddit.com/r/razer/comments/1y3hy35/rzappengineexe_71_surround_sound_is_constantly/",

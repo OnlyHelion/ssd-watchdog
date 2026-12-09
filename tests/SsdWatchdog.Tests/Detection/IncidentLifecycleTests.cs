@@ -41,7 +41,7 @@ public class IncidentLifecycleTests
 
         var episode = Assert.Single(store.LoadEpisodes());
         Assert.Equal("sustained-idle-write:C:", episode.IncidentId);
-        Assert.Equal(IncidentRule.SustainedIdleWrite, episode.Rule);
+        Assert.Equal(IncidentKind.SustainedIdleWrite, episode.Kind);
         Assert.Equal("C:", episode.Subject);
         Assert.Equal("C:", episode.Drive);
         Assert.Equal("chrome.exe", episode.TopWriterProcess);
@@ -212,7 +212,7 @@ public class IncidentLifecycleTests
         Assert.True(older.OpenedUtc < newest.OpenedUtc);
 
         // Kind/severity/process/drive/notified all carried for the view.
-        Assert.Equal(IncidentRule.SustainedIdleWrite, newest.Rule);
+        Assert.Equal(IncidentKind.SustainedIdleWrite, newest.Kind);
         Assert.Equal(IncidentSeverity.Attention, newest.Severity);
         Assert.Equal("D:", newest.Drive);
         Assert.NotNull(newest.NotifiedUtc);
@@ -236,7 +236,7 @@ public class IncidentLifecycleTests
         // Red = signature-confirmed known problem; amber = generic anomaly.
         var episode = new IncidentEpisode(
             "signature-match:NVDisplay.Container",
-            IncidentRule.SignatureMatch,
+            IncidentKind.SignatureMatch,
             "NVDisplay.Container",
             "C:",
             "NVDisplay.Container#1",

@@ -31,7 +31,7 @@ public sealed record IncidentEpisode(
     string IncidentId,
 
     /// <summary>What kind of incident this is (the timeline's "kind").</summary>
-    IncidentRule Rule,
+    IncidentKind Kind,
 
     /// <summary>What the incident is about: a drive (e.g. "C:") or a process name.</summary>
     string Subject,
@@ -57,7 +57,7 @@ public sealed record IncidentEpisode(
     DateTimeOffset? DismissedUtc)
 {
     /// <summary>Timeline severity: red for Signature-confirmed, amber otherwise.</summary>
-    public IncidentSeverity Severity => Rule == IncidentRule.SignatureMatch
+    public IncidentSeverity Severity => Kind == IncidentKind.SignatureMatch
         ? IncidentSeverity.KnownProblem
         : IncidentSeverity.Attention;
 
