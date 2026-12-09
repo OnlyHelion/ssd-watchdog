@@ -4,6 +4,10 @@ A Windows tray app that catches programs writing excessive data to SSDs while th
 
 ## Language
 
+**Advanced view**:
+The toggleable power-user presentation of the main window: full **Self-footprint**, wear figures, writers leaderboard, incident timeline, and exposure scan.
+_Avoid_: expert mode, detail mode
+
 **Deep scan**:
 An opt-in attribution tier that pins a process's writes to the exact files and volumes they land on, as opposed to the always-on approximate rate tier.
 _Avoid_: ETW mode, full scan, trace mode
@@ -23,3 +27,7 @@ _Avoid_: overhead, bloat
 **Signature**:
 A curated record describing one known **Runaway writer**: affected software and version ranges, write-behaviour pattern, artifact paths, observed rate bands, and fix pointers.
 _Avoid_: rule, detection profile
+
+**Simple view**:
+The default presentation of the main window: per-drive status in plain language ("Healthy" / "Writing too much"), problems with one fix action each, and no jargon.
+_Avoid_: normal mode, lite mode
