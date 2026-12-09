@@ -459,6 +459,51 @@ public class DetectionEngineTests
         Assert.Equal("chrome#1", Assert.Single(h.AllIncidents).TopWriterProcess);
     }
 
+    // ---------- Slice 6c: allowlisted writers stay VISIBLE (ticket #7) ----------
+
+    [Fact]
+    public void ActiveAllowlistedWritersAreReportedForVisibility()
+    {
+        // Suppressed from alerts and incidents, but never hidden: the Simple
+        // view can say that known-normal writers are writing.
+        var config = new DetectionConfig
+        {
+            Allowlist = [new AllowlistEntry("chrome"), new AllowlistEntry("System")],
+        };
+        var h = new EngineHarness(config);
+        var processes = new[]
+        {
+            new ProcessWriteRate("chrome#1", 5_000_000), // allowlisted, writing
+            new ProcessWriteRate("System#2", 200_000),   // allowlisted, writing
+            new ProcessWriteRate("agent.exe", 100_000),  // not allowlisted
+            new ProcessWriteRate("chrome#3", 0),         // allowlisted, but not writing
+        };
+        var drives = new[] { new DriveWriteRate("C:", 1_000) };
+
+        var result = h.Tick(processes, drives);
+
+        // Deduped normalised names; zero-rate instances are not "writing".
+        Assert.Equal(
+            ["System", "chrome"],
+            result.AllowlistedWritersActive.OrderBy(n => n, StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void NoAllowlistedWritersActiveMeansNoMarker()
+    {
+        var config = new DetectionConfig
+        {
+            Allowlist = [new AllowlistEntry("chrome")],
+        };
+        var h = new EngineHarness(config);
+
+        var result = h.Tick(
+            [new ProcessWriteRate("agent.exe", 100_000)],
+            [new DriveWriteRate("C:", 1_000)]);
+
+        Assert.Empty(result.AllowlistedWritersActive);
+    }
+
     // ---------- Slice 7: Simple-view drive status mapping ----------
 
     [Fact]

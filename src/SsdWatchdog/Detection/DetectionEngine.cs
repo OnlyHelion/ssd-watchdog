@@ -258,7 +258,28 @@ public sealed class DetectionEngine
             // Active matches persist until dismissed (spec: user story 18).
             SignatureMatches = _activeMatchList.ToList(),
             Exposures = EvaluateExposures(batch),
+            AllowlistedWritersActive = ActiveAllowlistedWriters(batch),
         };
+    }
+
+    /// <summary>
+    /// Allowlisted writers observed writing this tick (ticket #7): the
+    /// deduped, normalised names of the suppressed writers that are active -
+    /// "visible without alarm" (the Simple view's muted line; #8's
+    /// leaderboard carries the full chip).
+    /// </summary>
+    private IReadOnlyList<string> ActiveAllowlistedWriters(ObservationBatch batch)
+    {
+        var names = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var p in batch.Processes)
+        {
+            if (p.BytesPerSecond > 0 && IsAllowlisted(p))
+            {
+                names.Add(SignatureMatcher.NormalizeProcessName(p.ProcessName));
+            }
+        }
+
+        return names.ToList();
     }
 
     /// <summary>

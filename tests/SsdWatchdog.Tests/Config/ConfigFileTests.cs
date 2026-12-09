@@ -1,0 +1,229 @@
+using SsdWatchdog.Config;
+using SsdWatchdog.Detection;
+
+namespace SsdWatchdog.Tests.Config;
+
+/// <summary>
+/// The plain-JSON config file (ticket #7, spec user story 23): an IT admin
+/// can deploy and audit it. Written-if-missing on first run with the default
+/// numbers made explicit; keys case-insensitive; comments and trailing commas
+/// tolerated (hand-edited files); missing keys keep defaults; invalid values
+/// fall back per field; a malformed file falls back to defaults whole and is
+/// never overwritten - the tray app must not crash over config.
+/// </summary>
+public class ConfigFileTests : IDisposable
+{
+    private readonly string _dir =
+        System.IO.Path.Combine(System.IO.Path.GetTempPath(), "ssd-watchdog-config-tests-" + Guid.NewGuid().ToString("N"));
+
+    private string ConfigPath => System.IO.Path.Combine(_dir, "config.json");
+
+    public void Dispose()
+    {
+        try
+        {
+            Directory.Delete(_dir, recursive: true);
+        }
+        catch (IOException)
+        {
+            // Best effort cleanup.
+        }
+    }
+
+    private void WriteConfig(string json)
+    {
+        Directory.CreateDirectory(_dir);
+        File.WriteAllText(ConfigPath, json);
+    }
+
+    // ---------- first run ----------
+
+    [Fact]
+    public void FirstRunWritesTheDefaultFileAndLoadsTheDefaults()
+    {
+        Assert.False(File.Exists(ConfigPath));
+
+        var config = ConfigFile.Load(ConfigPath);
+
+        // The file now exists, with the spec's numbers made explicit.
+        Assert.True(File.Exists(ConfigPath));
+        string json = File.ReadAllText(ConfigPath);
+        Assert.Contains("\"configVersion\": 1", json);
+        Assert.Contains("\"idleRateMBPerSecond\": 1", json);
+        Assert.Contains("\"idleDurationMinutes\": 10", json);
+        Assert.Contains("\"budgetGBPerDay\": 100", json);
+        Assert.Contains("\"allowlist\": []", json);
+
+        // And the loaded values are the built-in defaults.
+        Assert.Equal(1_000_000, config.Detection.IdleWriteRateThresholdBytesPerSecond);
+        Assert.Equal(TimeSpan.FromMinutes(10), config.Detection.SustainedIdleWriteDuration);
+        Assert.Equal(100_000_000_000, config.Detection.DailyBudgetBytes);
+        Assert.Empty(config.Detection.Allowlist);
+        Assert.Equal(TimeSpan.FromSeconds(10), config.Monitoring.SampleInterval);
+
+        // Loading again reads the same file back (idempotent, no rewrite drift).
+        var again = ConfigFile.Load(ConfigPath);
+        Assert.Equal(config.Detection.IdleWriteRateThresholdBytesPerSecond, again.Detection.IdleWriteRateThresholdBytesPerSecond);
+    }
+
+    [Fact]
+    public void TheWrittenFileIsIndentedAndHumanAuditable()
+    {
+        ConfigFile.Load(ConfigPath);
+
+        string json = File.ReadAllText(ConfigPath);
+        Assert.Contains(Environment.NewLine, json); // indented, not one line
+        Assert.Contains("\n  ", json);               // two-space indent per level
+    }
+
+    // ---------- merging onto defaults ----------
+
+    [Fact]
+    public void MissingKeysKeepTheDefaults()
+    {
+        WriteConfig("""
+        { "detection": { "idleRateMBPerSecond": 2 } }
+        """);
+
+        var config = ConfigFile.Load(ConfigPath);
+
+        Assert.Equal(2_000_000, config.Detection.IdleWriteRateThresholdBytesPerSecond);
+        Assert.Equal(TimeSpan.FromMinutes(10), config.Detection.SustainedIdleWriteDuration); // default
+        Assert.Equal(100_000_000_000, config.Detection.DailyBudgetBytes);                    // default
+        Assert.Equal(TimeSpan.FromSeconds(10), config.Monitoring.SampleInterval);            // default
+    }
+
+    [Fact]
+    public void HumanUnitsConvertToTheEnginesBytesAndTimeSpans()
+    {
+        WriteConfig("""
+        {
+          "detection": { "idleRateMBPerSecond": 1.5, "idleDurationMinutes": 30, "budgetGBPerDay": 250 },
+          "monitoring": { "smartSamplingMinutes": 30, "exposureScanHours": 12 }
+        }
+        """);
+
+        var config = ConfigFile.Load(ConfigPath);
+
+        Assert.Equal(1_500_000, config.Detection.IdleWriteRateThresholdBytesPerSecond);
+        Assert.Equal(TimeSpan.FromMinutes(30), config.Detection.SustainedIdleWriteDuration);
+        Assert.Equal(250_000_000_000, config.Detection.DailyBudgetBytes);
+        Assert.Equal(TimeSpan.FromMinutes(30), config.Monitoring.SmartSamplingInterval);
+        Assert.Equal(TimeSpan.FromHours(12), config.Monitoring.ExposureScanInterval);
+    }
+
+    [Fact]
+    public void PropertyNamesAreCaseInsensitive()
+    {
+        WriteConfig("""
+        {
+          "Detection": { "IDLERATEMBPERSECOND": 3 },
+          "AllowList": [ { "Name": "chrome", "Note": "browser" } ]
+        }
+        """);
+
+        var config = ConfigFile.Load(ConfigPath);
+
+        Assert.Equal(3_000_000, config.Detection.IdleWriteRateThresholdBytesPerSecond);
+        var entry = Assert.Single(config.Detection.Allowlist);
+        Assert.Equal("chrome", entry.Name);
+        Assert.Equal("browser", entry.Note);
+    }
+
+    [Fact]
+    public void CommentsAndTrailingCommasAreTolerated()
+    {
+        WriteConfig("""
+        {
+          // tuned for the backup server
+          "detection": {
+            "budgetGBPerDay": 50,
+          },
+        }
+        """);
+
+        var config = ConfigFile.Load(ConfigPath);
+
+        Assert.Equal(50_000_000_000, config.Detection.DailyBudgetBytes);
+    }
+
+    [Fact]
+    public void AllowlistEntriesParseAndNamelessOnesAreSkipped()
+    {
+        WriteConfig("""
+        {
+          "allowlist": [
+            { "name": "System", "note": "pagefile / hibernation file" },
+            { "name": "atieclxx", "path": "C:\\Windows\\System32\\atieclxx.exe" },
+            { "name": "   ", "note": "no name: skipped" }
+          ]
+        }
+        """);
+
+        var config = ConfigFile.Load(ConfigPath);
+
+        Assert.Equal(2, config.Detection.Allowlist.Count);
+        Assert.Equal("System", config.Detection.Allowlist[0].Name);
+        Assert.Equal("pagefile / hibernation file", config.Detection.Allowlist[0].Note);
+        Assert.Equal(@"C:\Windows\System32\atieclxx.exe", config.Detection.Allowlist[1].Path);
+    }
+
+    // ---------- degradation ----------
+
+    [Fact]
+    public void MalformedFileFallsBackToDefaultsAndIsNotOverwritten()
+    {
+        WriteConfig("{ this is not json");
+
+        var config = ConfigFile.Load(ConfigPath);
+
+        Assert.Equal(1_000_000, config.Detection.IdleWriteRateThresholdBytesPerSecond);
+        Assert.Equal("{ this is not json", File.ReadAllText(ConfigPath)); // the admin's file stays theirs
+    }
+
+    [Fact]
+    public void OutOfRangeValuesFallBackPerField()
+    {
+        WriteConfig("""
+        {
+          "detection": { "idleRateMBPerSecond": 0, "budgetGBPerDay": -5, "idleDurationMinutes": 0 },
+          "monitoring": { "lullCpuIdlePercent": 150, "sampleIntervalSeconds": -1 }
+        }
+        """);
+
+        var config = ConfigFile.Load(ConfigPath);
+
+        // Each bad key falls back to its own default; good keys still apply.
+        Assert.Equal(1_000_000, config.Detection.IdleWriteRateThresholdBytesPerSecond);
+        Assert.Equal(100_000_000_000, config.Detection.DailyBudgetBytes);
+        Assert.Equal(TimeSpan.FromMinutes(10), config.Detection.SustainedIdleWriteDuration);
+        Assert.Equal(90, config.Monitoring.LullCpuIdlePercent);
+        Assert.Equal(TimeSpan.FromSeconds(10), config.Monitoring.SampleInterval);
+    }
+
+    [Fact]
+    public void ABlockedConfigPathStillYieldsDefaults()
+    {
+        // config.json cannot be written (a directory stands in its place):
+        // Load must degrade to defaults, never crash the tray app.
+        Directory.CreateDirectory(ConfigPath);
+
+        var config = ConfigFile.Load(ConfigPath);
+
+        Assert.Equal(1_000_000, config.Detection.IdleWriteRateThresholdBytesPerSecond);
+    }
+
+    [Fact]
+    public void AHigherConfigVersionStillMergesTheKnownKeys()
+    {
+        // Forward compatibility: a file from a newer build keeps its known
+        // keys applied (unknown keys are ignored by the serializer).
+        WriteConfig("""
+        { "configVersion": 2, "detection": { "idleRateMBPerSecond": 4 }, "futureSection": { "x": 1 } }
+        """);
+
+        var config = ConfigFile.Load(ConfigPath);
+
+        Assert.Equal(4_000_000, config.Detection.IdleWriteRateThresholdBytesPerSecond);
+    }
+}
