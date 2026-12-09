@@ -1,3 +1,5 @@
+using SsdWatchdog.Smart;
+
 namespace SsdWatchdog.Persistence;
 
 /// <summary>One process's writes in one UTC minute - a rollup row.</summary>
@@ -14,10 +16,9 @@ public readonly record struct DriveDayRollup(long DayUtc, string Drive, long Wri
 
 /// <summary>
 /// One drive's hourly SMART sample. The ingestion seam ticket #5's SMART
-/// sampler feeds (the sampler exists - Smart/SmartSamplingLoop - but is not
-/// wired to this seam yet; that wiring is the documented follow-up).
-/// Nullable fields mirror "SMART degrades gracefully": a field
-/// the reader could not obtain is null, never zero.
+/// sampler feeds (App.OnSmartSampled wires the loop's hourly output
+/// through it - ticket #10). Nullable fields mirror "SMART degrades
+/// gracefully": a field the reader could not obtain is null, never zero.
 /// </summary>
 /// <param name="HourUtc">Epoch hours since the Unix epoch, UTC.</param>
 /// <param name="DriveKey">Stable drive identity (same key space as <see cref="DriveDayRollup.Drive"/>).</param>
@@ -33,7 +34,39 @@ public sealed record SmartHourlySample(
     long? DataUnitsWritten,
     bool? SmartPassed,
     int? TemperatureC,
-    long? PowerOnHours);
+    long? PowerOnHours)
+{
+    /// <summary>
+    /// Maps one SMART sampling observation (ticket #5's loop output) onto a
+    /// sample row (ticket #10's glue): the drive letter is the key - the
+    /// same key space as <see cref="DriveDayRollup.Drive"/> - and every
+    /// figure the reader could not obtain stays null, never zero. The
+    /// percentage follows the snapshot's own priority (drivedb-normalised
+    /// endurance first, then the NVMe log field); wear maths itself stays
+    /// at the engine seam. A DataUnitsWritten of 0 means "not reported"
+    /// per the snapshot contract, so it maps to null. Returns null for
+    /// observations without a drive letter: unmapped devices have no
+    /// drive-letter key, and their wear still reaches the engine's
+    /// per-device reports.
+    /// </summary>
+    public static SmartHourlySample? FromObservation(SmartWearObservation observation, DateTimeOffset sampledAtUtc)
+    {
+        if (observation.Drive is not { } drive)
+        {
+            return null;
+        }
+
+        var snapshot = observation.Snapshot;
+        return new SmartHourlySample(
+            HourUtc: sampledAtUtc.ToUnixTimeSeconds() / 3600,
+            DriveKey: drive,
+            PercentageUsed: snapshot.EnduranceUsedPercent ?? snapshot.PercentageUsed,
+            DataUnitsWritten: snapshot.DataUnitsWritten is > 0 ? snapshot.DataUnitsWritten : null,
+            SmartPassed: snapshot.SmartStatusPassed,
+            TemperatureC: snapshot.TemperatureC is { } temperature ? (int)Math.Round(temperature) : null,
+            PowerOnHours: snapshot.PowerOnHours);
+    }
+}
 
 /// <summary>
 /// The persistence boundary (ticket #6): append-only rollups, the SMART
