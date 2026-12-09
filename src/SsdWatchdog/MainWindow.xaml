@@ -153,6 +153,24 @@
                                                    FontSize="12.5" Margin="0,4,0,0"
                                                    TextWrapping="Wrap"
                                                    Foreground="{StaticResource MutedTextBrush}" />
+                                        <!-- Wear line (ticket #5): plain-language drive-health
+                                              sentence; hidden until the first SMART sample has
+                                              something honest to say. -->
+                                        <TextBlock Text="{Binding WearSentence}"
+                                                   FontSize="12.5" Margin="0,2,0,0"
+                                                   TextWrapping="Wrap"
+                                                   Foreground="{StaticResource MutedTextBrush}">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding HasWearLine}" Value="True">
+                                                            <Setter Property="Visibility" Value="Visible" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
                                     </StackPanel>
                                 </Grid>
                             </Border>

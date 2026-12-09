@@ -1,0 +1,56 @@
+Bundled third-party component: smartmontools (smartctl)
+=======================================================
+
+SSD Watchdog bundles smartmontools 7.5 to read drive SMART/health data.
+The bundled files are UNMODIFIED copies taken from the official Windows
+distribution:
+
+  - smartctl-nc.exe  (x64 build; the "nc" variant uses the GUI subsystem so
+                      spawning it hourly from a tray app never flashes a
+                      console window)
+  - drivedb.h        (drive database snapshot shipped with 7.5; smartctl
+                      reads attribute names and vendor knowledge from it -
+                      it must stay beside smartctl-nc.exe)
+  - LICENSE.txt      (the GNU General Public License version 2, verbatim,
+                      as distributed in smartmontools' doc/COPYING.txt)
+
+License
+-------
+
+smartmontools is licensed under the GNU General Public License, version 2
+or (at your option) any later version (GPL-2.0-or-later). The full license
+text is in LICENSE.txt beside this notice. SSD Watchdog itself is MIT
+licensed; the bundled smartmontools binaries remain under their own GPL
+license and are executed as separate processes (they are never linked into
+the SSD Watchdog binary).
+
+Corresponding source
+--------------------
+
+Complete corresponding source for smartmontools 7.5:
+
+  https://github.com/smartmontools/smartmontools/releases/tag/RELEASE_7_5
+
+  - source tarball:
+    https://github.com/smartmontools/smartmontools/releases/download/RELEASE_7_5/smartmontools-7.5.tar.gz
+  - project home: https://www.smartmontools.org/
+
+Provenance of the bundled files
+-------------------------------
+
+Extracted (files only; the Windows installer was never run) from the
+official release asset:
+
+  smartmontools-7.5.win32-setup.exe
+  MD5: bb1e199ad6a3db3e1c27ae54b835cbd5
+
+  bin\smartctl-nc.exe  -> smartctl-nc.exe  (PE machine type 0x8664 = x64)
+  bin\drivedb.h        -> drivedb.h
+  doc\COPYING.txt      -> LICENSE.txt
+
+Version pinning
+---------------
+
+drivedb.h is a snapshot from the 7.5 distribution and is deliberately NOT
+auto-updated at runtime; refresh it together with a smartmontools version
+bump in SSD Watchdog releases.
