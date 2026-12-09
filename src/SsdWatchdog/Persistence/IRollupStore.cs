@@ -15,6 +15,14 @@ public readonly record struct ProcessMinuteRollup(long MinuteUtc, string Process
 public readonly record struct DriveDayRollup(long DayUtc, string Drive, long WriteBytes);
 
 /// <summary>
+/// One stored Self-footprint daily total (ticket #6's self_footprint_days row,
+/// read back for the Advanced view's cumulative figure - ticket #8).
+/// </summary>
+/// <param name="DayStartUtcEpochSeconds">The local day's start, as epoch seconds (the table's key).</param>
+/// <param name="WriteBytes">Bytes this app wrote on that local day.</param>
+public readonly record struct SelfFootprintDay(long DayStartUtcEpochSeconds, long WriteBytes);
+
+/// <summary>
 /// One drive's hourly SMART sample. The ingestion seam ticket #5's SMART
 /// sampler feeds (App.OnSmartSampled wires the loop's hourly output
 /// through it - ticket #10). Nullable fields mirror "SMART degrades

@@ -44,6 +44,38 @@ public sealed class VersionRangeSpec
     /// "26.100.1" do not. Null = bounds form.
     /// </summary>
     public string? FloatPrefix { get; init; }
+
+    /// <summary>
+    /// The range as plain text for the Advanced view's Exposure table (ticket
+    /// #8's "Affected range (Signature)" column): the wildcard line as
+    /// "26.10.x", bounds as "621.14 - 621.24" (a min == max range names the
+    /// single version), open ends as "621.14 and later" / "up to 621.24".
+    /// Display only - matching semantics live in <see cref="VersionMatcher"/>.
+    /// </summary>
+    public string Describe()
+    {
+        if (!string.IsNullOrWhiteSpace(FloatPrefix))
+        {
+            return $"{FloatPrefix.TrimEnd('.')}.x";
+        }
+
+        if (Min is { } min && Max is { } max)
+        {
+            return min == max ? min : $"{min} - {max}";
+        }
+
+        if (Min is { } onlyMin)
+        {
+            return $"{onlyMin} and later";
+        }
+
+        if (Max is { } onlyMax)
+        {
+            return $"up to {onlyMax}";
+        }
+
+        return "any version";
+    }
 }
 
 /// <summary>The fix pointer: one clear fix action (version numbers allowed inside it).</summary>

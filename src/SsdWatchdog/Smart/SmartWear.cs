@@ -126,6 +126,9 @@ public sealed record SmartWearObservation(string? Drive, SmartDeviceSnapshot Sna
 /// <param name="UncorrectableSectors">ATA attribute 198 raw count.</param>
 /// <param name="SpareAvailablePercent">NVMe available spare when reported.</param>
 /// <param name="ModelName">The drive's model string.</param>
+/// <param name="Protocol">The device's transport protocol as smartctl reported it
+/// (ticket #8: the Advanced view's drive cards show the interface tag). Unknown
+/// when the reader could not determine it.</param>
 public sealed record WearInfo(
     bool SmartAvailable,
     WearSource Source,
@@ -139,7 +142,8 @@ public sealed record WearInfo(
     long? PendingSectors,
     long? UncorrectableSectors,
     int? SpareAvailablePercent,
-    string ModelName);
+    string ModelName,
+    SmartDeviceProtocol Protocol = SmartDeviceProtocol.Unknown);
 
 /// <summary>
 /// Per-device wear as the engine last computed it - the exposure surface for the

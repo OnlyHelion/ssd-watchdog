@@ -229,6 +229,68 @@ public sealed class SqliteStore : IRollupStore, IIncidentStore, IDisposable
         }
     }
 
+    /// <summary>
+    /// The stored per-drive/day totals for the last <paramref name="days"/> UTC
+    /// days INCLUDING today (ticket #8: the Advanced view's TB/day trend and
+    /// sparkline). Oldest day first; days without rows are simply absent - the
+    /// view shows an honest gap, never a fabricated zero. Read-only query on
+    /// the concrete store (the IRollupStore boundary stays as the recorder
+    /// left it).
+    /// </summary>
+    public IReadOnlyList<DriveDayRollup> GetDriveDayHistory(int days)
+    {
+        lock (_gate)
+        {
+            using var command = _connection.CreateCommand();
+            command.CommandText =
+                """
+                SELECT day_utc, drive_key, write_bytes
+                FROM drive_days
+                WHERE day_utc >= $cutoff
+                ORDER BY day_utc, drive_key
+                """;
+            long todayUtc = (DateTimeOffset.UtcNow.UtcDateTime.Date - DateTime.UnixEpoch).Days;
+            command.Parameters.AddWithValue("$cutoff", todayUtc - Math.Max(days, 1) + 1);
+
+            var rows = new List<DriveDayRollup>();
+            using var reader = command.ExecuteReader();
+            while (reader.Read())
+            {
+                rows.Add(new DriveDayRollup(reader.GetInt64(0), reader.GetString(1), reader.GetInt64(2)));
+            }
+
+            return rows;
+        }
+    }
+
+    /// <summary>
+    /// Every stored Self-footprint daily total, oldest day first (ticket #8:
+    /// the Advanced view's cumulative "Y GB / N days" figure). Read-only
+    /// query on the concrete store.
+    /// </summary>
+    public IReadOnlyList<SelfFootprintDay> GetSelfFootprintHistory()
+    {
+        lock (_gate)
+        {
+            using var command = _connection.CreateCommand();
+            command.CommandText =
+                """
+                SELECT day_start_utc, write_bytes
+                FROM self_footprint_days
+                ORDER BY day_start_utc
+                """;
+
+            var rows = new List<SelfFootprintDay>();
+            using var reader = command.ExecuteReader();
+            while (reader.Read())
+            {
+                rows.Add(new SelfFootprintDay(reader.GetInt64(0), reader.GetInt64(1)));
+            }
+
+            return rows;
+        }
+    }
+
     public void RunRetention(DateTimeOffset nowUtc)
     {
         lock (_gate)
