@@ -1,0 +1,159 @@
+namespace SsdWatchdog.Smart;
+
+/// <summary>Transport protocol a SMART device was read over (from smartctl's report).</summary>
+public enum SmartDeviceProtocol
+{
+    Unknown,
+    Nvme,
+    Ata,
+}
+
+/// <summary>Which signal produced a drive's wear percentage (null when no signal exists).</summary>
+public enum WearSource
+{
+    /// <summary>No endurance signal - health and write totals only (the HDD path).</summary>
+    None,
+
+    /// <summary>smartctl's drivedb-normalised endurance figure (endurance_used, 7.5+).</summary>
+    CuratedEndurance,
+
+    /// <summary>The NVMe SMART/Health log's percentage_used field.</summary>
+    NvmePercentageUsed,
+
+    /// <summary>A vendor ATA life attribute (231/233/202/169/232), direction from its name.</summary>
+    AtaLifeAttribute,
+
+    /// <summary>Total written bytes against the drive's curated TBW rating.</summary>
+    TbwRating,
+}
+
+/// <summary>
+/// One ATA SMART attribute row from smartctl's JSON (id 5/197/198 health counters,
+/// 241/246 write totals, vendor life attributes). Name comes from drivedb.h when the
+/// bundled database knows the model - the only reliable label source (attribute ids
+/// are vendor-specific; e.g. 231 is "SSD Life Left" on Kingston but Temperature on Intel).
+/// </summary>
+/// <param name="Id">SMART attribute id.</param>
+/// <param name="Name">drivedb-provided name (may be empty when the model is unknown).</param>
+/// <param name="NormalizedValue">The normalised 0-100 (or 1-253) value column.</param>
+/// <param name="RawValue">The raw 48/64-bit value column (units are vendor-specific).</param>
+public readonly record struct SmartAttribute(int Id, string Name, int NormalizedValue, long RawValue);
+
+/// <summary>
+/// One device's SMART reading as produced by the smartctl adapter - plain data only,
+/// no maths (the wear maths lives at the Detection Engine seam). Never throws on a
+/// failed read: <see cref="IsReadable"/> is false and <see cref="ErrorMessage"/>
+/// explains (messages-only JSON, permission denied, timeout, missing smartctl).
+/// </summary>
+/// <param name="DeviceName">smartctl device name (e.g. "/dev/sde" or "\\.\PHYSICALDRIVE4").</param>
+/// <param name="ModelName">Model string from the report.</param>
+/// <param name="SerialNumber">Serial number from the report, when present - the
+/// strongest key for matching a device to its physical disk (NVMe serials
+/// reported by smartctl and by Windows' storage descriptor can differ; the
+/// model string is the fallback key).</param>
+/// <param name="Protocol">nvme/ata as reported by smartctl.</param>
+/// <param name="IsReadable">False when SMART could not be read (messages-only JSON,
+/// access denied, timeout, missing smartctl) - the graceful-degradation signal.</param>
+/// <param name="ErrorMessage">Why the read failed, when it did.</param>
+/// <param name="ExitStatus">smartctl's 8-bit exit status (also in the JSON envelope).
+/// Bits 3/4/5 are health flags; bits 0/1/2 mean "no data this cycle".</param>
+/// <param name="SmartStatusPassed">smart_status.passed from the JSON envelope.</param>
+/// <param name="EnduranceUsedPercent">smartctl 7.5 endurance_used.current_percent: the
+/// drivedb-normalised percentage of rated endurance used (ATA via drivedb, NVMe from
+/// the log). The most trustworthy percentage source when present.</param>
+/// <param name="PercentageUsed">NVMe log percentage_used (allowed to exceed 100;
+/// values above 254 are reported as 255 by the device).</param>
+/// <param name="DataUnitsWritten">NVMe log data_units_written: 1000 x 512-byte units,
+/// rounded up; bytes = value x 512,000. 0 means "not reported", never a baseline.</param>
+/// <param name="CapacityBytes">user_capacity.bytes when the report includes it
+/// (NVMe yes, ATA no) - used for capacity-banded TBW ratings.</param>
+/// <param name="TemperatureC">Current temperature from the envelope.</param>
+/// <param name="PowerOnHours">Power-on hours (envelope or NVMe log).</param>
+/// <param name="PowerCycleCount">Power cycle count when reported.</param>
+/// <param name="SpareAvailablePercent">NVMe available_spare.current_percent
+/// (100 = all spare available).</param>
+/// <param name="CriticalWarning">NVMe critical_warning bits (0 = none).</param>
+/// <param name="MediaErrors">NVMe media_errors count.</param>
+/// <param name="Attributes">ATA attribute table (empty for NVMe devices).</param>
+public sealed record SmartDeviceSnapshot(
+    string DeviceName,
+    string ModelName,
+    string? SerialNumber = null,
+    SmartDeviceProtocol Protocol = SmartDeviceProtocol.Unknown,
+    bool IsReadable = true,
+    string? ErrorMessage = null,
+    int? ExitStatus = null,
+    bool? SmartStatusPassed = null,
+    int? EnduranceUsedPercent = null,
+    int? PercentageUsed = null,
+    long? DataUnitsWritten = null,
+    long? CapacityBytes = null,
+    double? TemperatureC = null,
+    long? PowerOnHours = null,
+    long? PowerCycleCount = null,
+    int? SpareAvailablePercent = null,
+    int? CriticalWarning = null,
+    long? MediaErrors = null,
+    IReadOnlyList<SmartAttribute>? Attributes = null);
+
+/// <summary>
+/// One SMART reading bound to the Simple view's drive letter, when the physical
+/// drive behind the letter is known (the app-layer mapping resolves device -> disk
+/// -> letter). Drive is null when the device has no lettered volume on this PC -
+/// its wear is still reported per device for the Advanced view.
+/// </summary>
+/// <param name="Drive">Drive letter instance (e.g. "C:"), or null when unmapped.</param>
+/// <param name="Snapshot">The device's SMART reading.</param>
+public sealed record SmartWearObservation(string? Drive, SmartDeviceSnapshot Snapshot);
+
+/// <summary>
+/// One drive's computed wear at the Detection Engine seam: what the views show.
+/// PercentOfRatedEndurance is the plain "how much of the rated write life is used"
+/// figure (can exceed 100 on NVMe; null when no rating/signal exists - the HDD
+/// path shows health and write totals instead).
+/// </summary>
+/// <param name="SmartAvailable">False when SMART could not be read this cycle.</param>
+/// <param name="Source">Which signal produced the percentage (None when there is none).</param>
+/// <param name="PercentOfRatedEndurance">Percentage of the drive's rated write life
+/// used; null when unknown.</param>
+/// <param name="WrittenTb">Decimal TB written in total, when the drive reported it.</param>
+/// <param name="RatedTbwTb">The curated TBW rating matched for the model, in decimal TB.</param>
+/// <param name="HealthPassed">null when health could not be determined.</param>
+/// <param name="PowerOnHours">Power-on hours when reported.</param>
+/// <param name="TemperatureC">Current temperature when reported.</param>
+/// <param name="ReallocatedSectors">ATA attribute 5 raw count.</param>
+/// <param name="PendingSectors">ATA attribute 197 raw count.</param>
+/// <param name="UncorrectableSectors">ATA attribute 198 raw count.</param>
+/// <param name="SpareAvailablePercent">NVMe available spare when reported.</param>
+/// <param name="ModelName">The drive's model string.</param>
+public sealed record WearInfo(
+    bool SmartAvailable,
+    WearSource Source,
+    double? PercentOfRatedEndurance,
+    double? WrittenTb,
+    double? RatedTbwTb,
+    bool? HealthPassed,
+    long? PowerOnHours,
+    double? TemperatureC,
+    long? ReallocatedSectors,
+    long? PendingSectors,
+    long? UncorrectableSectors,
+    int? SpareAvailablePercent,
+    string ModelName);
+
+/// <summary>
+/// Per-device wear as the engine last computed it - the exposure surface for the
+/// Advanced view (ticket #8): devices are keyed by smartctl device name and exist
+/// even when no Simple-view drive letter maps to them.
+/// </summary>
+/// <param name="DeviceName">smartctl device name.</param>
+/// <param name="ModelName">The drive's model string.</param>
+/// <param name="Protocol">nvme/ata as reported.</param>
+/// <param name="Wear">The computed wear for this device.</param>
+/// <param name="SampledAt">Engine clock time of the feed that produced this report.</param>
+public sealed record DeviceWearReport(
+    string DeviceName,
+    string ModelName,
+    SmartDeviceProtocol Protocol,
+    WearInfo Wear,
+    DateTimeOffset SampledAt);
