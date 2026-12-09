@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Text.Json;
 using SsdWatchdog.Detection;
 using SsdWatchdog.Monitoring;
+using SsdWatchdog.Persistence;
 
 namespace SsdWatchdog.Config;
 
@@ -72,6 +73,7 @@ internal static class ConfigDocument
     {
         var detection = DetectionConfig.Defaults;
         var monitoring = MonitoringConfig.Defaults;
+        var persistence = PersistenceConfig.Defaults;
 
         var document = new Document
         {
@@ -95,6 +97,16 @@ internal static class ConfigDocument
                 ExposureScanHours = monitoring.ExposureScanInterval.TotalHours,
                 ArtifactCheckSeconds = monitoring.ArtifactCheckInterval.TotalSeconds,
                 ArtifactActivityWindowSeconds = monitoring.ArtifactActivityWindow.TotalSeconds,
+            },
+            Persistence = new PersistenceSection
+            {
+                ProcessMinuteWriteFloorMB = persistence.ProcessMinuteWriteFloorBytes / Mb,
+                RollupFlushMinutes = persistence.RollupFlushInterval.TotalMinutes,
+                RetentionCheckHours = persistence.RetentionCheckInterval.TotalHours,
+                ProcessMinuteRetentionDays = persistence.ProcessMinuteRetentionDays,
+                DriveDayRetentionDays = persistence.DriveDayRetentionDays,
+                SmartHourlyRetentionDays = persistence.SmartHourlyRetentionDays,
+                SelfFootprintRetentionDays = persistence.SelfFootprintRetentionDays,
             },
             Allowlist = detection.Allowlist
                 .Select(e => new AllowlistEntryDto { Name = e.Name, Path = e.Path, Note = e.Note })
@@ -224,7 +236,62 @@ internal static class ConfigDocument
                 "monitoring.artifactActivityWindowSeconds"),
         };
 
-        return new AppConfig(detectionConfig, monitoringConfig);
+        var persistence = document.Persistence;
+        var persistenceDefaults = PersistenceConfig.Defaults;
+
+        var persistenceConfig = new PersistenceConfig
+        {
+            ProcessMinuteWriteFloorBytes = Out(
+                persistence?.ProcessMinuteWriteFloorMB,
+                persistenceDefaults.ProcessMinuteWriteFloorBytes,
+                v => v > 0,
+                v => v * Mb,
+                "persistence.processMinuteWriteFloorMB"),
+
+            RollupFlushInterval = Out(
+                persistence?.RollupFlushMinutes,
+                persistenceDefaults.RollupFlushInterval,
+                v => v > 0,
+                TimeSpan.FromMinutes,
+                "persistence.rollupFlushMinutes"),
+
+            RetentionCheckInterval = Out(
+                persistence?.RetentionCheckHours,
+                persistenceDefaults.RetentionCheckInterval,
+                v => v > 0,
+                TimeSpan.FromHours,
+                "persistence.retentionCheckHours"),
+
+            ProcessMinuteRetentionDays = Out(
+                persistence?.ProcessMinuteRetentionDays,
+                persistenceDefaults.ProcessMinuteRetentionDays,
+                v => v > 0,
+                v => (int)v,
+                "persistence.processMinuteRetentionDays"),
+
+            DriveDayRetentionDays = Out(
+                persistence?.DriveDayRetentionDays,
+                persistenceDefaults.DriveDayRetentionDays,
+                v => v > 0,
+                v => (int)v,
+                "persistence.driveDayRetentionDays"),
+
+            SmartHourlyRetentionDays = Out(
+                persistence?.SmartHourlyRetentionDays,
+                persistenceDefaults.SmartHourlyRetentionDays,
+                v => v > 0,
+                v => (int)v,
+                "persistence.smartHourlyRetentionDays"),
+
+            SelfFootprintRetentionDays = Out(
+                persistence?.SelfFootprintRetentionDays,
+                persistenceDefaults.SelfFootprintRetentionDays,
+                v => v > 0,
+                v => (int)v,
+                "persistence.selfFootprintRetentionDays"),
+        };
+
+        return new AppConfig(detectionConfig, monitoringConfig, persistenceConfig);
     }
 
     private static IReadOnlyList<AllowlistEntry> MapAllowlist(List<AllowlistEntryDto>? entries)
@@ -288,6 +355,8 @@ internal static class ConfigDocument
 
         public MonitoringSection? Monitoring { get; init; }
 
+        public PersistenceSection? Persistence { get; init; }
+
         public List<AllowlistEntryDto>? Allowlist { get; init; }
     }
 
@@ -332,5 +401,25 @@ internal static class ConfigDocument
         public string? Path { get; init; }
 
         public string? Note { get; init; }
+    }
+
+    /// <summary>The persistence settings (ticket #6): recording floor, flush
+    /// cadence, and the retention windows. Human units, like the rest of the
+    /// file; missing keys keep the built-in defaults.</summary>
+    private sealed class PersistenceSection
+    {
+        public double? ProcessMinuteWriteFloorMB { get; init; }
+
+        public double? RollupFlushMinutes { get; init; }
+
+        public double? RetentionCheckHours { get; init; }
+
+        public int? ProcessMinuteRetentionDays { get; init; }
+
+        public int? DriveDayRetentionDays { get; init; }
+
+        public int? SmartHourlyRetentionDays { get; init; }
+
+        public int? SelfFootprintRetentionDays { get; init; }
     }
 }

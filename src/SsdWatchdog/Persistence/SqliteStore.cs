@@ -1,13 +1,30 @@
 using System.Diagnostics;
 using System.IO;
 using Microsoft.Data.Sqlite;
+using SsdWatchdog.Detection;
 
 namespace SsdWatchdog.Persistence;
 
 /// <summary>
-/// The SQLite rollup store (ticket #6): append-only rollups with the spec's
-/// retention windows, under %LOCALAPPDATA%\SSD Watchdog (per-user, non-
-/// roaming, no admin - a growing multi-MB database must never roam).
+/// The app's SQLite store (ticket #6): one database under
+/// %LOCALAPPDATA%\SSD Watchdog (per-user, non-roaming, no admin - a growing
+/// multi-MB database must never roam) holding the append-only rollups with
+/// the spec's retention windows, the Self-footprint daily totals, and the
+/// incidents table.
+///
+/// Two seams, one connection:
+///   - <see cref="IRollupStore"/>: the recorder's rollup boundary (this
+///     ticket);
+///   - <see cref="IIncidentStore"/>: ticket #7's incident lifecycle - the
+///     engine is the SINGLE incident writer through this interface. The
+///     incidents table is the one legitimately non-append-only table (it
+///     UPDATEs last-seen/dismissal marks); the rollup tables stay
+///     INSERT-only, retention deletes being the sole other writes.
+///
+/// One long-lived connection for both, every operation under a lock: ADO.NET
+/// connections are not for concurrent multi-threaded use, and splitting the
+/// seams over two connections would only add writer-vs-writer locking for no
+/// gain (the monitor loop's background thread drives both).
 ///
 /// Design (ticket-6 exploration notes, Area 2):
 ///   - WITHOUT ROWID tables with integer time-bucket PKs: compact, and
@@ -19,32 +36,24 @@ namespace SsdWatchdog.Persistence;
 ///     inserts reuse; reclamation is a bounded incremental_vacuum, never a
 ///     heavy full VACUUM (a full VACUUM rewrites the whole database and
 ///     fights the self-footprint goal).
-///   - One long-lived connection, every operation under a lock: ADO.NET
-///     connections are not for concurrent multi-threaded use, and the only
-///     callers are the monitor loop's background thread plus shutdown.
 ///   - Batched commits: the recorder's flush cycle lands as ONE transaction
 ///     (per-transaction overhead dominates SQLite insert cost).
 ///
-/// "Append-only" applies to the rollup tables: INSERTs only, the retention
-/// DELETEs being the sole other writes. drive_days UPSERTs the running daily
-/// total (same row, updated as the day progresses - still no deletes), and
-/// incidents legitimately UPDATE on dismiss (ticket #7/#8 will wire that;
-/// the table exists now so history has somewhere to live).
-///
 /// Thin adapter: NO dedicated unit-test surface in v1 (spec: Testing
-/// Decisions - engine-seam-only); verified by the documented manual run
-/// (record, terminate, relaunch, rows accumulate) instead.
+/// Decisions - engine-seam-only); the engine tests fake the interfaces, and
+/// this adapter is verified by the documented manual run (record, terminate,
+/// relaunch, rows accumulate) instead.
 /// </summary>
-public sealed class SqliteRollupStore : IRollupStore, IDisposable
+public sealed class SqliteStore : IRollupStore, IIncidentStore, IDisposable
 {
-    /// <summary>The schema's migration counter (PRAGMA user_version).</summary>
+    /// <summary>The rollup schema's migration counter (PRAGMA user_version).</summary>
     private const int SchemaVersion = 1;
 
     private readonly PersistenceConfig _config;
     private readonly SqliteConnection _connection;
     private readonly object _gate = new();
 
-    public SqliteRollupStore(string databasePath, PersistenceConfig config)
+    public SqliteStore(string databasePath, PersistenceConfig config)
     {
         _config = config ?? throw new ArgumentNullException(nameof(config));
         DatabasePath = databasePath ?? throw new ArgumentNullException(nameof(databasePath));
@@ -61,6 +70,7 @@ public sealed class SqliteRollupStore : IRollupStore, IDisposable
             _connection.Open();
             ApplyPragmas();
             CreateSchema();
+            EnsureIncidentsSchema();
         }
         catch
         {
@@ -75,13 +85,16 @@ public sealed class SqliteRollupStore : IRollupStore, IDisposable
     /// <summary>
     /// The production location: %LOCALAPPDATA%\SSD Watchdog\ssd-watchdog.db -
     /// per-user (no elevation), non-roaming (a multi-MB database must not
-    /// follow the user across machines).
+    /// follow the user across machines), and the same folder as the config
+    /// file (ticket #7).
     /// </summary>
     public static string GetDefaultDatabasePath() =>
         Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "SSD Watchdog",
             "ssd-watchdog.db");
+
+    // ---------- IRollupStore: rollups ----------
 
     public void CommitRollups(IReadOnlyList<ProcessMinuteRollup> processRows, IReadOnlyList<DriveDayRollup> driveRows)
     {
@@ -163,41 +176,6 @@ public sealed class SqliteRollupStore : IRollupStore, IDisposable
             command.Parameters.AddWithValue("$passed", sample.SmartPassed is bool passed ? (passed ? 1L : 0L) : DBNull.Value);
             command.Parameters.AddWithValue("$temp", (object?)sample.TemperatureC ?? DBNull.Value);
             command.Parameters.AddWithValue("$powerOn", (object?)sample.PowerOnHours ?? DBNull.Value);
-            command.ExecuteNonQuery();
-        }
-    }
-
-    public void RecordIncident(IncidentRollup incident)
-    {
-        lock (_gate)
-        {
-            using var command = _connection.CreateCommand();
-            // INSERT OR IGNORE: the engine's incident ids are deterministic
-            // per rule+subject, so a recurring id after a restart keeps the
-            // earliest episode rather than failing the insert.
-            command.CommandText =
-                """
-                INSERT OR IGNORE INTO incidents (id, signature_id, opened_utc, payload)
-                VALUES ($id, $signature, $opened, $payload)
-                """;
-
-            command.Parameters.AddWithValue("$id", incident.Id);
-            command.Parameters.AddWithValue("$signature", (object?)incident.SignatureId ?? DBNull.Value);
-            command.Parameters.AddWithValue("$opened", incident.OpenedUtc.ToUnixTimeSeconds());
-            command.Parameters.AddWithValue("$payload", (object?)incident.PayloadJson ?? DBNull.Value);
-            command.ExecuteNonQuery();
-        }
-    }
-
-    public void DismissIncident(string incidentId, DateTimeOffset dismissedUtc)
-    {
-        lock (_gate)
-        {
-            using var command = _connection.CreateCommand();
-            command.CommandText =
-                "UPDATE incidents SET dismissed_utc = $dismissed WHERE id = $id AND dismissed_utc IS NULL";
-            command.Parameters.AddWithValue("$dismissed", dismissedUtc.ToUnixTimeSeconds());
-            command.Parameters.AddWithValue("$id", incidentId);
             command.ExecuteNonQuery();
         }
     }
@@ -288,6 +266,144 @@ public sealed class SqliteRollupStore : IRollupStore, IDisposable
         }
     }
 
+    // ---------- IIncidentStore: incident lifecycle (ticket #7) ----------
+    //
+    // Contract: these methods MUST NOT throw - the engine assumes it. Every
+    // failure degrades internally (a debug log; LoadEpisodes returns an empty
+    // history) so a broken store never takes the watchdog down.
+
+    public IReadOnlyList<IncidentEpisode> LoadEpisodes()
+    {
+        lock (_gate)
+        {
+            try
+            {
+                using var command = _connection.CreateCommand();
+                command.CommandText =
+                    """
+                    SELECT id, opened_utc, rule, subject, drive_key, process_name, signature_id,
+                           notified_utc, last_seen_utc, dismissed_utc
+                    FROM incidents
+                    """;
+
+                var episodes = new List<IncidentEpisode>();
+                using var reader = command.ExecuteReader();
+                while (reader.Read())
+                {
+                    var ruleText = reader.GetString(2);
+                    if (!Enum.TryParse<IncidentRule>(ruleText, out var rule))
+                    {
+                        // Corrupt/unrecognised rule text: skip the row rather
+                        // than guess (history degrades, the app does not).
+                        Debug.WriteLine($"[ssd-watchdog] incident row skipped (unknown rule '{ruleText}').");
+                        continue;
+                    }
+
+                    episodes.Add(new IncidentEpisode(
+                        reader.GetString(0),
+                        rule,
+                        reader.GetString(3),
+                        NullableString(reader, 4),
+                        reader.GetString(5), // process_name: NOT NULL by schema (the engine always names a writer)
+                        NullableString(reader, 6),
+                        DateTimeOffset.FromUnixTimeSeconds(reader.GetInt64(1)),
+                        NullableInstant(reader, 7),
+                        NullableInstant(reader, 8),
+                        NullableInstant(reader, 9)));
+                }
+
+                return episodes;
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"[ssd-watchdog] incident load failure (history degraded): {ex.Message}");
+                return [];
+            }
+        }
+    }
+
+    public void RecordOpened(IncidentEpisode episode)
+    {
+        lock (_gate)
+        {
+            try
+            {
+                // One statement = the notified marker is persisted WITH the
+                // row (mark-then-notify: a crash between commit and toast
+                // display loses the toast, never duplicates it).
+                using var command = _connection.CreateCommand();
+                command.CommandText =
+                    """
+                    INSERT OR REPLACE INTO incidents
+                        (id, opened_utc, rule, subject, drive_key, process_name, signature_id,
+                         notified_utc, last_seen_utc, dismissed_utc)
+                    VALUES ($id, $opened, $rule, $subject, $drive, $process, $signature,
+                            $notified, $lastSeen, $dismissed)
+                    """;
+
+                command.Parameters.AddWithValue("$id", episode.IncidentId);
+                command.Parameters.AddWithValue("$opened", episode.OpenedUtc.ToUnixTimeSeconds());
+                command.Parameters.AddWithValue("$rule", episode.Rule.ToString());
+                command.Parameters.AddWithValue("$subject", episode.Subject);
+                command.Parameters.AddWithValue("$drive", (object?)episode.Drive ?? DBNull.Value);
+                command.Parameters.AddWithValue("$process", episode.TopWriterProcess);
+                command.Parameters.AddWithValue("$signature", (object?)episode.SignatureId ?? DBNull.Value);
+                command.Parameters.AddWithValue("$notified", NullableSeconds(episode.NotifiedUtc));
+                command.Parameters.AddWithValue("$lastSeen", NullableSeconds(episode.LastSeenUtc));
+                command.Parameters.AddWithValue("$dismissed", NullableSeconds(episode.DismissedUtc));
+                command.ExecuteNonQuery();
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"[ssd-watchdog] incident open not persisted: {ex.Message}");
+            }
+        }
+    }
+
+    public void TouchLastSeen(string incidentId, DateTimeOffset at)
+    {
+        lock (_gate)
+        {
+            try
+            {
+                // COLLATE NOCASE on the column mirrors the in-memory store's
+                // ordinal-ignore-case id matching.
+                using var command = _connection.CreateCommand();
+                command.CommandText =
+                    "UPDATE incidents SET last_seen_utc = $at WHERE id COLLATE NOCASE = $id AND dismissed_utc IS NULL";
+                command.Parameters.AddWithValue("$at", at.ToUnixTimeSeconds());
+                command.Parameters.AddWithValue("$id", incidentId);
+                command.ExecuteNonQuery();
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"[ssd-watchdog] incident last-seen not updated: {ex.Message}");
+            }
+        }
+    }
+
+    public void MarkDismissed(string incidentId, DateTimeOffset at)
+    {
+        lock (_gate)
+        {
+            try
+            {
+                using var command = _connection.CreateCommand();
+                command.CommandText =
+                    "UPDATE incidents SET dismissed_utc = $at WHERE id COLLATE NOCASE = $id AND dismissed_utc IS NULL";
+                command.Parameters.AddWithValue("$at", at.ToUnixTimeSeconds());
+                command.Parameters.AddWithValue("$id", incidentId);
+                command.ExecuteNonQuery();
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"[ssd-watchdog] incident dismissal not persisted: {ex.Message}");
+            }
+        }
+    }
+
+    // ---------- lifecycle ----------
+
     public void Dispose()
     {
         lock (_gate)
@@ -301,7 +417,7 @@ public sealed class SqliteRollupStore : IRollupStore, IDisposable
 
     private void ApplyPragmas()
     {
-        // WAL: readers (future timeline queries) never block the writer.
+        // WAL: readers (the timeline, history queries) never block the writer.
         ExecuteScalar("PRAGMA journal_mode=WAL");
 
         // WAL + NORMAL: fast commits; a power loss may lose the last
@@ -352,17 +468,6 @@ public sealed class SqliteRollupStore : IRollupStore, IDisposable
 
         Execute(
             """
-            CREATE TABLE IF NOT EXISTS incidents (
-              id TEXT PRIMARY KEY,
-              signature_id TEXT,
-              opened_utc INTEGER NOT NULL,
-              dismissed_utc INTEGER,
-              payload TEXT
-            )
-            """);
-
-        Execute(
-            """
             CREATE TABLE IF NOT EXISTS self_footprint_days (
               day_start_utc INTEGER NOT NULL,
               write_bytes INTEGER NOT NULL,
@@ -371,12 +476,61 @@ public sealed class SqliteRollupStore : IRollupStore, IDisposable
             """);
 
         // Migration hook: bump SchemaVersion and add ALTER/CREATE steps here
-        // when the schema changes.
+        // when the rollup schema changes.
         long version = Convert.ToInt64(ExecuteScalar("PRAGMA user_version") ?? 0);
         if (version < SchemaVersion)
         {
             Execute($"PRAGMA user_version={SchemaVersion}");
         }
+    }
+
+    /// <summary>
+    /// The incidents table: episode identity (id, opened_utc) - every episode
+    /// of a deterministic incident key is its own row, so the timeline keeps
+    /// full history after dismissal - plus the lifecycle columns ticket #7's
+    /// IIncidentStore needs. A pre-release dev database carrying ticket #6's
+    /// first-sketch shape (id-only primary key, JSON payload column) is
+    /// dropped and recreated: nothing user-visible ever landed in it yet.
+    /// </summary>
+    private void EnsureIncidentsSchema()
+    {
+        if (TableExists("incidents") && !HasColumn("incidents", "rule"))
+        {
+            Debug.WriteLine("[ssd-watchdog] migrating the pre-release incidents table shape (drop + recreate).");
+            Execute("DROP TABLE incidents");
+        }
+
+        Execute(
+            """
+            CREATE TABLE IF NOT EXISTS incidents (
+              id TEXT NOT NULL,
+              opened_utc INTEGER NOT NULL,
+              rule TEXT NOT NULL,
+              subject TEXT NOT NULL,
+              drive_key TEXT,
+              process_name TEXT NOT NULL,
+              signature_id TEXT,
+              notified_utc INTEGER,
+              last_seen_utc INTEGER,
+              dismissed_utc INTEGER,
+              PRIMARY KEY (id, opened_utc)
+            ) WITHOUT ROWID
+            """);
+    }
+
+    private bool TableExists(string tableName)
+    {
+        // Table names here are internal constants - no interpolation risk.
+        using var command = _connection.CreateCommand();
+        command.CommandText = $"SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = '{tableName}'";
+        return command.ExecuteScalar() is not null;
+    }
+
+    private bool HasColumn(string tableName, string columnName)
+    {
+        using var command = _connection.CreateCommand();
+        command.CommandText = $"SELECT 1 FROM pragma_table_info('{tableName}') WHERE name = '{columnName}'";
+        return command.ExecuteScalar() is not null;
     }
 
     private SqliteCommand Prepare(SqliteTransaction transaction, string commandText)
@@ -413,4 +567,13 @@ public sealed class SqliteRollupStore : IRollupStore, IDisposable
             return command.ExecuteScalar();
         }
     }
+
+    private static string? NullableString(SqliteDataReader reader, int ordinal) =>
+        reader.IsDBNull(ordinal) ? null : reader.GetString(ordinal);
+
+    private static DateTimeOffset? NullableInstant(SqliteDataReader reader, int ordinal) =>
+        reader.IsDBNull(ordinal) ? null : DateTimeOffset.FromUnixTimeSeconds(reader.GetInt64(ordinal));
+
+    private static object NullableSeconds(DateTimeOffset? value) =>
+        value is { } instant ? instant.ToUnixTimeSeconds() : DBNull.Value;
 }

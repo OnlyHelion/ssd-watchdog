@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Text.Json;
 using SsdWatchdog.Detection;
 using SsdWatchdog.Monitoring;
 
@@ -9,7 +8,9 @@ namespace SsdWatchdog.Persistence;
 /// What the monitor loop hands to persistence each tick. Implementations
 /// aggregate samples into rollup rows and batch them to an
 /// <see cref="IRollupStore"/>. Recording is best-effort: a failing store
-/// never breaks detection (the loop keeps watching).
+/// never breaks detection (the loop keeps watching). Incidents are NOT
+/// recorded here - the engine owns their lifecycle through its
+/// IIncidentStore seam (ticket #7), which is the single incident writer.
 /// </summary>
 public interface IRollupRecorder
 {
@@ -19,9 +20,6 @@ public interface IRollupRecorder
     /// carries no integratable data).
     /// </summary>
     void RecordRates(WriteRateSample sample, DateTimeOffset nowUtc);
-
-    /// <summary>Records incidents the engine raised this tick (history for the timeline, ticket #8).</summary>
-    void RecordIncidents(IReadOnlyList<Incident> newIncidents, IReadOnlyList<AnomalyAlert> alerts);
 
     /// <summary>Stores one hourly SMART sample - ticket #5's ingestion seam.</summary>
     void RecordSmartHourly(SmartHourlySample sample);
@@ -111,29 +109,6 @@ public sealed class RollupRecorder : IRollupRecorder
             if (nowUtc - _lastFlushUtc >= _config.RollupFlushInterval)
             {
                 FlushPendingCore(nowUtc);
-            }
-        }
-    }
-
-    public void RecordIncidents(IReadOnlyList<Incident> newIncidents, IReadOnlyList<AnomalyAlert> alerts)
-    {
-        lock (_gate)
-        {
-            foreach (var incident in newIncidents)
-            {
-                // The engine's Incident does not carry the Signature id; the
-                // matching alert does (one alert per incident).
-                var signatureId = alerts
-                    .FirstOrDefault(a => a.Incident.Id == incident.Id)?
-                    .Signature?.SignatureId;
-
-                var row = new IncidentRollup(
-                    incident.Id,
-                    signatureId,
-                    incident.StartedAt,
-                    SerializeIncident(incident));
-
-                TryStore(() => _store.RecordIncident(row));
             }
         }
     }
@@ -316,21 +291,6 @@ public sealed class RollupRecorder : IRollupRecorder
 
         _lastRetentionUtc = nowUtc;
         TryStore(() => _store.RunRetention(nowUtc));
-    }
-
-    private static string? SerializeIncident(Incident incident)
-    {
-        try
-        {
-            return JsonSerializer.Serialize(incident);
-        }
-        catch (Exception ex)
-        {
-            // The payload is a convenience for the timeline; its absence
-            // never blocks recording the incident row itself.
-            Debug.WriteLine($"[ssd-watchdog] incident payload serialization failed: {ex.Message}");
-            return null;
-        }
     }
 
     /// <summary>

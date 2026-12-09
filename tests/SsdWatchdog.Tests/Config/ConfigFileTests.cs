@@ -226,4 +226,71 @@ public class ConfigFileTests : IDisposable
 
         Assert.Equal(4_000_000, config.Detection.IdleWriteRateThresholdBytesPerSecond);
     }
+
+    // ---------- persistence section (ticket #6) ----------
+
+    [Fact]
+    public void PersistenceDefaultsAreMadeExplicitOnFirstRun()
+    {
+        ConfigFile.Load(ConfigPath);
+
+        // The admin sees the recording floor + retention windows explicitly.
+        string json = File.ReadAllText(ConfigPath);
+        Assert.Contains("\"processMinuteWriteFloorMB\": 1", json);
+        Assert.Contains("\"rollupFlushMinutes\": 10", json);
+        Assert.Contains("\"processMinuteRetentionDays\": 90", json);
+        Assert.Contains("\"driveDayRetentionDays\": 730", json);
+        Assert.Contains("\"smartHourlyRetentionDays\": 365", json);
+
+        var config = ConfigFile.Load(ConfigPath);
+        Assert.Equal(1_000_000, config.Persistence.ProcessMinuteWriteFloorBytes);
+        Assert.Equal(TimeSpan.FromMinutes(10), config.Persistence.RollupFlushInterval);
+        Assert.Equal(TimeSpan.FromHours(1), config.Persistence.RetentionCheckInterval);
+        Assert.Equal(90, config.Persistence.ProcessMinuteRetentionDays);
+        Assert.Equal(730, config.Persistence.DriveDayRetentionDays);
+        Assert.Equal(365, config.Persistence.SmartHourlyRetentionDays);
+        Assert.Equal(730, config.Persistence.SelfFootprintRetentionDays);
+    }
+
+    [Fact]
+    public void PersistenceKeysMergeOntoDefaultsAndConvertUnits()
+    {
+        WriteConfig("""
+        {
+          "persistence": {
+            "processMinuteWriteFloorMB": 2.5,
+            "rollupFlushMinutes": 5,
+            "driveDayRetentionDays": 30
+          }
+        }
+        """);
+
+        var config = ConfigFile.Load(ConfigPath);
+
+        Assert.Equal(2_500_000, config.Persistence.ProcessMinuteWriteFloorBytes);
+        Assert.Equal(TimeSpan.FromMinutes(5), config.Persistence.RollupFlushInterval);
+        Assert.Equal(30, config.Persistence.DriveDayRetentionDays);
+
+        // Missing keys keep the built-in defaults.
+        Assert.Equal(TimeSpan.FromHours(1), config.Persistence.RetentionCheckInterval);
+        Assert.Equal(90, config.Persistence.ProcessMinuteRetentionDays);
+        Assert.Equal(365, config.Persistence.SmartHourlyRetentionDays);
+    }
+
+    [Fact]
+    public void PersistenceOutOfRangeValuesFallBackPerField()
+    {
+        WriteConfig("""
+        {
+          "persistence": { "processMinuteWriteFloorMB": 0, "rollupFlushMinutes": -1, "driveDayRetentionDays": 0 }
+        }
+        """);
+
+        var config = ConfigFile.Load(ConfigPath);
+
+        // Each bad key falls back to its own default; the section still loads.
+        Assert.Equal(1_000_000, config.Persistence.ProcessMinuteWriteFloorBytes);
+        Assert.Equal(TimeSpan.FromMinutes(10), config.Persistence.RollupFlushInterval);
+        Assert.Equal(730, config.Persistence.DriveDayRetentionDays);
+    }
 }

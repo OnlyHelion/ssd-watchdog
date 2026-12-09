@@ -230,60 +230,6 @@ public class RollupRecorderTests
         Assert.Equal(driveRows, store.DriveDayRows.Count);
     }
 
-    // ---------- incident history ----------
-
-    [Fact]
-    public void NewIncidentsReachTheStoreWithSignatureAndPayload()
-    {
-        var store = new FakeRollupStore();
-        var recorder = new RollupRecorder(PersistenceConfig.Defaults, store);
-
-        var incident = new Incident(
-            Id: "signature-match:atieclxx",
-            Rule: IncidentRule.SignatureMatch,
-            Subject: "atieclxx",
-            Drive: "C:",
-            TopWriterProcess: "atieclxx",
-            StartedAt: T0);
-        var alert = new AnomalyAlert(incident, new SignatureMatch(
-            SignatureId: "amd-atieclxx",
-            IncidentId: incident.Id,
-            Software: "AMD graphics driver",
-            VendorConfirmed: true,
-            FixAction: "Update the AMD driver.",
-            Process: "atieclxx",
-            Drive: "C:"));
-
-        recorder.RecordIncidents([incident], [alert]);
-
-        var row = Assert.Single(store.Incidents);
-        Assert.Equal("signature-match:atieclxx", row.Id);
-        Assert.Equal("amd-atieclxx", row.SignatureId);
-        Assert.Equal(T0, row.OpenedUtc);
-        Assert.Contains("atieclxx", row.PayloadJson); // snapshot for the timeline (ticket #8)
-    }
-
-    [Fact]
-    public void IncidentWithoutASignatureMatchRecordsNoSignatureId()
-    {
-        var store = new FakeRollupStore();
-        var recorder = new RollupRecorder(PersistenceConfig.Defaults, store);
-
-        var incident = new Incident(
-            Id: "sustained-idle-write:C:",
-            Rule: IncidentRule.SustainedIdleWrite,
-            Subject: "C:",
-            Drive: "C:",
-            TopWriterProcess: DetectionEngine.UnknownWriter,
-            StartedAt: T0);
-
-        recorder.RecordIncidents([incident], []);
-
-        var row = Assert.Single(store.Incidents);
-        Assert.Null(row.SignatureId);
-        Assert.Contains("C:", row.PayloadJson);
-    }
-
     // ---------- SMART ingestion seam (ticket #5) ----------
 
     [Fact]
