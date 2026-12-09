@@ -30,20 +30,27 @@ public partial class MainWindow : Window
 
     /// <summary>
     /// Projects one DetectionResult onto the Simple view: verdict line,
-    /// per-drive rows, and the honest note while data is still gathering (or
-    /// when drive activity cannot be read at all).
+    /// per-drive rows, named problems and early warnings (ticket #4), and the
+    /// honest note while data is still gathering (or when drive activity
+    /// cannot be read at all).
     /// </summary>
     public void UpdateFromResult(DetectionResult result, bool driveSignalHealthy)
     {
         var affected = result.DriveStatuses
-            .Where(s => s.State == DriveState.WritingTooMuch)
+            .Where(s => s.State != DriveState.Healthy)
             .Select(s => s.Drive)
             .ToList();
+
+        // Red when a signature-confirmed problem affects a drive; amber for
+        // generic anomalies (ticket #4: red is reserved).
+        var hasKnownProblem = result.DriveStatuses.Any(s => s.State == DriveState.KnownProblem);
 
         VerdictText.Text = affected.Count == 0
             ? SimpleViewCopy.AllClearVerdict
             : SimpleViewCopy.ProblemVerdict(affected);
-        VerdictDot.Fill = (Brush)FindResource(affected.Count == 0 ? "HealthyBrush" : "AmberBrush");
+        VerdictDot.Fill = (Brush)FindResource(affected.Count == 0
+            ? "HealthyBrush"
+            : hasKnownProblem ? "ProblemBrush" : "AmberBrush");
 
         DriveList.ItemsSource = result.DriveStatuses
             .OrderBy(s => s.Drive, StringComparer.OrdinalIgnoreCase)
@@ -54,6 +61,28 @@ public partial class MainWindow : Window
                 WearSentence = s.Wear is { } wear ? WearCopy.WearSentence(wear) : null,
             })
             .ToList();
+
+        // Named problems (ticket #4): each one a title + its single fix action.
+        var namedProblems = result.SignatureMatches
+            .Select(m => new NamedProblemRowViewModel
+            {
+                Title = SimpleViewCopy.NamedProblemTitle(m),
+                FixAction = SimpleViewCopy.NamedProblemDetail(m),
+            })
+            .ToList();
+        KnownProblemsList.ItemsSource = namedProblems;
+        KnownProblemsPanel.Visibility = namedProblems.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+
+        // Early warnings (ticket #4): installed versions inside affected ranges.
+        var exposures = result.Exposures
+            .Select(e => new ExposureRowViewModel
+            {
+                Headline = SimpleViewCopy.ExposureHeadline(e),
+                FixAction = e.FixAction,
+            })
+            .ToList();
+        ExposureList.ItemsSource = exposures;
+        ExposurePanel.Visibility = exposures.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
 
         bool hasRows = result.DriveStatuses.Count > 0;
         DriveNote.Visibility = hasRows ? Visibility.Collapsed : Visibility.Visible;

@@ -61,6 +61,18 @@
     <!-- Desktop toasts for the unpackaged WPF app (ADR-0001). -->
     <PackageReference Include="Microsoft.Toolkit.Uwp.Notifications" Version="7.1.3" />
     <!--
+        Version-range matching for the Signature feed (ticket #4). NuGetVersion
+        is used deliberately: it accepts two-part versions ("621.14") and pads
+        missing segments with zero ("621.14" == "621.14.0"), which strict
+        SemanticVersion rejects.
+    -->
+    <PackageReference Include="NuGet.Versioning" Version="8.0.1" />
+    <!--
+        WMI reads for the exposure scan (Win32_VideoController; ticket #4).
+        10.0.x aligns with the .NET 10 TFM; all reads are non-admin.
+    -->
+    <PackageReference Include="System.Management" Version="10.0.16" />
+    <!--
         Note: the toolkit's transitive System.Drawing.Common 4.7.0 advisory
         (NU1904) does not apply - net10.0-windows10.0.17763 ships a patched
         System.Drawing.Common in the framework, which wins over the transitive
@@ -72,6 +84,15 @@
         in .NET 10 it ships in the framework (NU1510), so no explicit package
         is needed.
     -->
+  </ItemGroup>
+
+  <ItemGroup>
+    <!--
+        The curated Signature feed (repo signatures/, ticket #4) is embedded
+        into the app: the single-file publish stays a single file, and the
+        loader (SignatureFeed) reads every embedded signatures/*.json.
+    -->
+    <EmbeddedResource Include="..\..\signatures\*.json" Link="signatures\%(Filename)%(Extension)" />
   </ItemGroup>
 
 </Project>

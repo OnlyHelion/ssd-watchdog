@@ -1,4 +1,5 @@
 using SsdWatchdog.Detection;
+using SsdWatchdog.Signatures;
 
 namespace SsdWatchdog.Tests.Detection;
 
@@ -7,7 +8,8 @@ namespace SsdWatchdog.Tests.Detection;
 ///
 /// Convention: fake clock + scripted observations in, emitted decisions out.
 /// Tests never reach into engine internals - they feed ObservationBatches and
-/// assert on DetectionResult / ActiveIncidents only.
+/// assert on DetectionResult / ActiveIncidents only. Signatures are data:
+/// tests pass fixtures (or none); the engine fakes nothing but the clock.
 /// </summary>
 internal sealed class FakeClock : IClock
 {
@@ -35,11 +37,11 @@ internal sealed class EngineHarness
 
     public List<DetectionResult> Results { get; } = [];
 
-    public EngineHarness(DetectionConfig? config = null)
+    public EngineHarness(DetectionConfig? config = null, IReadOnlyList<Signature>? signatures = null)
     {
         Config = config ?? DetectionConfig.Defaults;
         Clock = new FakeClock();
-        Engine = new DetectionEngine(Config, Clock);
+        Engine = new DetectionEngine(Config, Clock, signatures ?? []);
     }
 
     /// <summary>One tick: clock advances by <paramref name="step"/>, then a batch is fed.</summary>
@@ -47,13 +49,17 @@ internal sealed class EngineHarness
         IReadOnlyList<ProcessWriteRate>? processes = null,
         IReadOnlyList<DriveWriteRate>? drives = null,
         bool isIdle = true,
-        TimeSpan? step = null)
+        TimeSpan? step = null,
+        IReadOnlyList<InstalledVersion>? installedVersions = null,
+        IReadOnlyList<ArtifactHit>? artifactHits = null)
     {
         Clock.Advance(step ?? TimeSpan.FromSeconds(10));
         var result = Engine.Advance(new ObservationBatch(
             Processes: processes ?? [],
             Drives: drives ?? [],
-            IsIdle: isIdle));
+            IsIdle: isIdle,
+            InstalledVersions: installedVersions,
+            ArtifactHits: artifactHits));
         Results.Add(result);
         return result;
     }
@@ -64,11 +70,13 @@ internal sealed class EngineHarness
         IReadOnlyList<ProcessWriteRate>? processes = null,
         IReadOnlyList<DriveWriteRate>? drives = null,
         bool isIdle = true,
-        TimeSpan? step = null)
+        TimeSpan? step = null,
+        IReadOnlyList<InstalledVersion>? installedVersions = null,
+        IReadOnlyList<ArtifactHit>? artifactHits = null)
     {
         for (var i = 0; i < ticks; i++)
         {
-            Tick(processes, drives, isIdle, step);
+            Tick(processes, drives, isIdle, step, installedVersions, artifactHits);
         }
     }
 

@@ -20,7 +20,11 @@ public sealed class DriveRowViewModel
     /// </summary>
     public string? WearSentence { get; init; }
 
-    public bool IsProblem => State == DriveState.WritingTooMuch;
+    /// <summary>Any non-healthy state: amber (generic) or red (signature-confirmed).</summary>
+    public bool IsProblem => State != DriveState.Healthy;
+
+    /// <summary>Signature-confirmed problem on this drive (red, ticket #4).</summary>
+    public bool IsKnownProblem => State == DriveState.KnownProblem;
 
     public bool HasWearLine => WearSentence is not null;
 
