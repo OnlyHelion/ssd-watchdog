@@ -13,9 +13,10 @@ public readonly record struct ProcessMinuteRollup(long MinuteUtc, string Process
 public readonly record struct DriveDayRollup(long DayUtc, string Drive, long WriteBytes);
 
 /// <summary>
-/// One drive's hourly SMART sample. Fed in by ticket #5's SMART sampler (the
-/// ingestion seam this ticket creates; the sampler itself is not in this
-/// tree yet). Nullable fields mirror "SMART degrades gracefully": a field
+/// One drive's hourly SMART sample. The ingestion seam ticket #5's SMART
+/// sampler feeds (the sampler exists - Smart/SmartSamplingLoop - but is not
+/// wired to this seam yet; that wiring is the documented follow-up).
+/// Nullable fields mirror "SMART degrades gracefully": a field
 /// the reader could not obtain is null, never zero.
 /// </summary>
 /// <param name="HourUtc">Epoch hours since the Unix epoch, UTC.</param>

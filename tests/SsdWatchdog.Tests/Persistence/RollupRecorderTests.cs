@@ -295,8 +295,9 @@ public class RollupRecorderTests
         var sample = new SmartHourlySample(499_116, "C:", 2, 12_345, true, 35, 8_760);
         recorder.RecordSmartHourly(sample);
 
-        // Ticket #5's SMART sampler (not in this tree yet) feeds this seam;
-        // the recorder adds nothing between it and the store.
+        // Ticket #5's SMART sampler feeds this seam (its wiring to the store
+        // is the documented follow-up); the recorder adds nothing between
+        // it and the store.
         Assert.Same(sample, Assert.Single(store.SmartSamples));
     }
 
