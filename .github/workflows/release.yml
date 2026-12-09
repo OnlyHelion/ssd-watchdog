@@ -1,0 +1,139 @@
+name: Release
+
+# Tag-triggered release (ticket 9). Push a tag like v0.1.0 to publish:
+#   git tag v0.1.0 && git push origin v0.1.0
+# NOTE: publishing is a deliberate, approved step - do not tag casually.
+# The tag version MUST match <Version> in src/SsdWatchdog/SsdWatchdog.csproj
+# (the workflow enforces this) so installer, exe, and release check agree.
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Test (gate)
+        run: dotnet test -c Release --verbosity minimal
+
+      - name: Publish self-contained single-file exe
+        run: dotnet publish src/SsdWatchdog -c Release
+
+      - name: Stage artifacts (single exe + portable zip)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $version = $env:GITHUB_REF_NAME -replace '^v', ''
+
+          # Guard: the tag version must match the project version.
+          $csproj = [xml](Get-Content "src\SsdWatchdog\SsdWatchdog.csproj")
+          $projectVersion = $csproj.Project.PropertyGroup.Version
+          if ($projectVersion -ne $version) {
+            throw "Tag v$version does not match csproj Version $projectVersion"
+          }
+
+          New-Item -ItemType Directory -Force artifacts | Out-Null
+          $publish = "src\SsdWatchdog\bin\Release\net10.0-windows10.0.17763\win-x64\publish"
+
+          # Single self-contained exe.
+          Copy-Item "$publish\ssd-watchdog.exe" "artifacts\ssd-watchdog-$version-win-x64.exe"
+
+          # Portable zip: the same exe plus license and readme, at the zip root.
+          $portableRoot = "artifacts\portable"
+          New-Item -ItemType Directory -Force $portableRoot | Out-Null
+          Copy-Item "$publish\ssd-watchdog.exe" $portableRoot
+          Copy-Item LICENSE $portableRoot
+          Copy-Item README.md $portableRoot
+          Compress-Archive -Path "$portableRoot\*" -DestinationPath "artifacts\SSDWatchdog-$version-win-x64-portable.zip"
+
+          "VERSION=$version" | Add-Content $env:GITHUB_ENV
+
+      - name: Ensure Inno Setup
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $candidates = @(
+            "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
+            "${env:ProgramFiles(x86)}\Inno Setup 7\ISCC.exe",
+            "$env:ProgramFiles\Inno Setup 7\ISCC.exe",
+            "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe",
+            "$env:LOCALAPPDATA\Programs\Inno Setup 7\ISCC.exe"
+          )
+          $iscc = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $iscc) {
+            # Not preinstalled on every runner image: install the current Inno Setup 7.
+            winget install -e --id JRSoftware.InnoSetup.7 --silent --accept-package-agreements --accept-source-agreements
+            $iscc = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+          }
+          if (-not $iscc) {
+            throw "Inno Setup (ISCC.exe) not found after install attempt"
+          }
+          "ISCC=$iscc" | Add-Content $env:GITHUB_ENV
+
+      - name: Build installer (Inno Setup, per-user)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          & $env:ISCC "/DMyAppVersion=$env:VERSION" "installer\ssd-watchdog.iss"
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed with exit code $LASTEXITCODE" }
+
+      - name: Compute SHA-256 sums
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $lines = Get-ChildItem artifacts -File |
+            Where-Object { $_.Name -ne "SHA256SUMS.txt" } |
+            ForEach-Object {
+              $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+              "$hash  $($_.Name)"
+            }
+          Set-Content -Path "artifacts\SHA256SUMS.txt" -Value $lines -Encoding ascii
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $version = $env:VERSION
+
+          $notes = @"
+          ## SSD Watchdog v$version
+
+          Free, MIT-licensed, open source. Zero telemetry.
+
+          ### Downloads
+          - `SSDWatchdog-$version-setup.exe` - installer (recommended; per-user, no admin needed)
+          - `SSDWatchdog-$version-win-x64-portable.zip` - portable: unzip, run `ssd-watchdog.exe`
+          - `ssd-watchdog-$version-win-x64.exe` - the single self-contained executable
+          - `SHA256SUMS.txt` - SHA-256 hashes of every file above
+
+          ### Verifying your download
+          The app is unsigned (no paid code signing for v1). Windows SmartScreen may show
+          "Windows protected your PC" on first run: click **More info**, then **Run anyway**.
+          On Windows 11 with Smart App Control enabled, unsigned files without positive
+          reputation are blocked outright - see the README for details.
+
+          Verify a file before running it:
+          `powershell Get-FileHash -Algorithm SHA256 .\SSDWatchdog-$version-setup.exe`
+          and compare with `SHA256SUMS.txt`.
+          "@
+
+          $notes | Set-Content -Path "release-notes.md" -Encoding ascii
+
+          $files = (Get-ChildItem artifacts -File).FullName
+          gh release create "v$version" @files `
+            --title "SSD Watchdog v$version" `
+            --notes-file "release-notes.md"
