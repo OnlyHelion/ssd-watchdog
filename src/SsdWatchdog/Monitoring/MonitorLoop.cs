@@ -25,6 +25,8 @@ public sealed class MonitorLoop : IDisposable
     private readonly MonitoringConfig _config;
     private readonly IAlertSink _alertSink;
     private readonly Action<DetectionResult> _onResult;
+    private readonly IInstalledVersionScanner? _versionScanner;
+    private readonly IArtifactWatcher? _artifactWatcher;
 
     private CancellationTokenSource? _cts;
     private Task? _loopTask;
@@ -35,7 +37,9 @@ public sealed class MonitorLoop : IDisposable
         DetectionEngine engine,
         MonitoringConfig config,
         IAlertSink alertSink,
-        Action<DetectionResult> onResult)
+        Action<DetectionResult> onResult,
+        IInstalledVersionScanner? versionScanner = null,
+        IArtifactWatcher? artifactWatcher = null)
     {
         _sampler = sampler;
         _idleDetector = idleDetector;
@@ -43,6 +47,8 @@ public sealed class MonitorLoop : IDisposable
         _config = config;
         _alertSink = alertSink;
         _onResult = onResult;
+        _versionScanner = versionScanner;
+        _artifactWatcher = artifactWatcher;
     }
 
     /// <summary>Starts the background sampling loop. Safe to call once.</summary>
@@ -105,7 +111,24 @@ public sealed class MonitorLoop : IDisposable
         {
             var sample = _sampler.SampleOnce();
             bool isIdle = _idleDetector.IsIdle();
-            var result = _engine.Advance(new ObservationBatch(sample.Processes, sample.Drives, isIdle));
+
+            // Ticket #4: the exposure scanner kicks off (background, cached)
+            // and the artifact watcher reports this tick's file-level
+            // evidence; both feed the same observation batch.
+            if (_versionScanner is not null)
+            {
+                _versionScanner.ScanWhenDue(DateTimeOffset.UtcNow);
+            }
+
+            var installedVersions = _versionScanner?.LatestScan;
+            var artifactHits = _artifactWatcher?.Sample();
+
+            var result = _engine.Advance(new ObservationBatch(
+                sample.Processes,
+                sample.Drives,
+                isIdle,
+                installedVersions,
+                artifactHits));
 
             foreach (var alert in result.Alerts)
             {

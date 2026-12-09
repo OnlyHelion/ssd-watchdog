@@ -15,11 +15,12 @@
         <SolidColorBrush x:Key="MutedTextBrush" Color="#9BA7B4" />
         <SolidColorBrush x:Key="HealthyBrush" Color="#3FB950" />
         <SolidColorBrush x:Key="ProblemBrush" Color="#F85149" />
-        <!-- Amber = attention/anomaly (generic findings). Red stays reserved
-             for signature-confirmed problems (ticket #4), per the spec's
+        <!-- Amber = attention/anomaly (generic findings). Red = known
+             signature-confirmed problems (ticket #4), per the spec's
              semantic colour language. -->
         <SolidColorBrush x:Key="AmberBrush" Color="#D29922" />
         <SolidColorBrush x:Key="AmberBorderBrush" Color="#66D29922" />
+        <SolidColorBrush x:Key="ProblemBorderBrush" Color="#66F85149" />
 
         <!-- Tray icon: green disc with a dark check (placeholder mark). -->
         <DrawingImage x:Key="TrayIconImage">
