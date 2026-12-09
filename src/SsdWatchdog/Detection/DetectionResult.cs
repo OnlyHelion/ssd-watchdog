@@ -142,4 +142,12 @@ public sealed record DetectionResult(
 
     /// <summary>Current Exposure-scan findings (ticket #4): installed versions inside affected ranges.</summary>
     public IReadOnlyList<ExposureResult> Exposures { get; init; } = [];
+
+    /// <summary>
+    /// Allowlisted writers observed writing this tick (ticket #7): deduped,
+    /// normalised names. Suppressed from alerts and incidents, but kept
+    /// visible - the Simple view shows a calm muted line ("visible without
+    /// alarm"), and the Advanced view's leaderboard carries the full chip.
+    /// </summary>
+    public IReadOnlyList<string> AllowlistedWritersActive { get; init; } = [];
 }

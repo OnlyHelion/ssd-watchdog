@@ -3,7 +3,13 @@ namespace SsdWatchdog.Detection;
 /// <summary>One process's observed write rate at the current sample time.</summary>
 /// <param name="ProcessName">Process instance name as reported by the counter (e.g. "chrome").</param>
 /// <param name="BytesPerSecond">Observed write bytes per second.</param>
-public readonly record struct ProcessWriteRate(string ProcessName, double BytesPerSecond);
+/// <param name="ImagePath">
+/// Full image path of the process, when it could be resolved (ticket #7: the
+/// allowlist path verification needs it; null otherwise - e.g. when no
+/// allowlist entry requires a path). Filled in by the monitoring-side
+/// enricher, never by the sampler itself.
+/// </param>
+public readonly record struct ProcessWriteRate(string ProcessName, double BytesPerSecond, string? ImagePath = null);
 
 /// <summary>One drive's observed write rate at the current sample time.</summary>
 /// <param name="Drive">Drive instance name as reported by the counter (e.g. "C:").</param>

@@ -40,6 +40,15 @@ public static class SimpleViewCopy
     /// <summary>Shown when drive activity cannot be read on this PC.</summary>
     public const string UnavailableNote = "Drive activity can't be read on this PC.";
 
+    /// <summary>
+    /// Allowlisted writers (ticket #7): suppressed from alerts and incidents,
+    /// but visible - a calm, muted line saying known-normal writers are
+    /// writing and nothing is being done about them.
+    /// </summary>
+    public static string AllowlistedWritersNote(int count) => count == 1
+        ? "1 allowlisted writer is writing - no action taken."
+        : $"{count} allowlisted writers are writing - no action taken.";
+
     /// <summary>First toast line: what is happening, in plain language.</summary>
     public static string ToastHeadline(Incident incident) => incident.Rule switch
     {
