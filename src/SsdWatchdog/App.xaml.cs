@@ -212,10 +212,9 @@ public partial class App : Application
 
         // Rollup recording + Self-footprint (ticket #6): the app's own writes
         // measured with the same counters it watches. Only available when the
-        // database is up. The smart_hourly ingestion seam is ready
-        // (IRollupStore.RecordSmartHourly); ticket #5's SMART sampler feeds
-        // the engine's wear seam only today - wiring its hourly samples here
-        // is the documented follow-up.
+        // database is up. The smart_hourly ingestion seam rides the same
+        // recorder: OnSmartSampled below feeds the hourly SMART samples
+        // through it (ticket #10), skipping silently when it is unavailable.
         if (_sqliteStore is not null)
         {
             _rollupRecorder = new RollupRecorder(persistenceConfig, _sqliteStore);
@@ -237,15 +236,53 @@ public partial class App : Application
         _monitorLoop.Start();
 
         // SMART wear sampling (ticket #5): hourly, on its own background loop,
-        // feeding the engine's wear seam. SMART failure degrades the wear line
+        // feeding the engine's wear seam and (ticket #10) the smart_hourly
+        // rollup via OnSmartSampled. SMART failure degrades the wear line
         // only - the detection loop above is independent and never waits on it.
         _smartLoop = new SmartSamplingLoop(
             new SmartctlReader(),
             new VolumeDiskMap(),
-            engine.FeedSmartWear,
+            observations => OnSmartSampled(engine, observations),
             monitoringConfig.SmartSamplingInterval,
             monitoringConfig.SmartInitialSampleDelay);
         _smartLoop.Start();
+    }
+
+    /// <summary>
+    /// One hourly SMART cycle (ticket #5's loop output): feed the engine's
+    /// wear seam, then record the fleet's samples into smart_hourly
+    /// (ticket #10). Persistence is best-effort - when the store is not
+    /// available the samples are skipped silently, and a failing store never
+    /// throws into the sampling loop (the degradation contract). Unknown
+    /// values stay null, never zero; unmapped devices get no row (no
+    /// drive-letter key - see <see cref="SmartHourlySample.FromObservation"/>).
+    /// </summary>
+    private void OnSmartSampled(DetectionEngine engine, IReadOnlyList<SmartWearObservation> observations)
+    {
+        engine.FeedSmartWear(observations);
+
+        var recorder = _rollupRecorder;
+        if (recorder is null)
+        {
+            return;
+        }
+
+        var sampledAtUtc = DateTimeOffset.UtcNow;
+        foreach (var observation in observations)
+        {
+            try
+            {
+                if (SmartHourlySample.FromObservation(observation, sampledAtUtc) is { } sample)
+                {
+                    recorder.RecordSmartHourly(sample);
+                }
+            }
+            catch (Exception ex)
+            {
+                // Persistence degrades; the watchdog keeps watching.
+                Debug.WriteLine($"[ssd-watchdog] smart_hourly record failure: {ex.Message}");
+            }
+        }
     }
 
     /// <summary>
