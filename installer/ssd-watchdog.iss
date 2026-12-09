@@ -59,6 +59,10 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; Flags: unchecked
 Source: "{#RepoRoot}\src\SsdWatchdog\bin\Release\net10.0-windows10.0.17763\win-x64\publish\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#RepoRoot}\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#RepoRoot}\README.md"; DestDir: "{app}"; Flags: ignoreversion
+; Drive-health bundle (ticket 5): smartmontools 7.5 (GPL-2.0-or-later, license +
+; source pointer inside) beside the exe - smartctl reads drivedb.h from its own
+; directory, so the whole subfolder travels together.
+Source: "{#RepoRoot}\src\SsdWatchdog\bin\Release\net10.0-windows10.0.17763\win-x64\publish\smartmontools\*"; DestDir: "{app}\smartmontools"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
