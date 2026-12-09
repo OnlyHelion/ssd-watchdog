@@ -193,13 +193,13 @@ public class DetectionEngineTests
         // above the idle threshold, so the per-process sustained rule names it
         // on the 11th tick (10 min at 100 MB/s) - the drive stays quiet, so no
         // drive episode exists. The budget incident joins when it crosses.
-        var sustained = Assert.Single(h.AllIncidents.Where(i => i.Kind == IncidentKind.SustainedIdleWrite));
+        var sustained = Assert.Single(h.AllIncidents, i => i.Kind == IncidentKind.SustainedIdleWrite);
         Assert.Equal("sustained-idle-write:backup.exe", sustained.Id);
-        Assert.Empty(h.AllIncidents.Where(i => i.Kind == IncidentKind.DailyBudgetExceeded));
+        Assert.DoesNotContain(h.AllIncidents, i => i.Kind == IncidentKind.DailyBudgetExceeded);
 
         h.Tick(processes, drives, step: step);
 
-        var incident = Assert.Single(h.AllIncidents.Where(i => i.Kind == IncidentKind.DailyBudgetExceeded));
+        var incident = Assert.Single(h.AllIncidents, i => i.Kind == IncidentKind.DailyBudgetExceeded);
         Assert.Equal("backup.exe", incident.Subject);
         Assert.Equal("backup.exe", incident.TopWriterProcess);
         Assert.Null(incident.Drive);

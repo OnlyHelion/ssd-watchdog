@@ -137,10 +137,12 @@ public partial class App : Application
         _sampler = new WriteRateSampler();
         _idleDetector = new IdleSignalDetector(monitoringConfig);
 
-        // Signature feed (ticket #4): curated JSON embedded in the app; it
-        // feeds the engine's matching, the exposure scan, and the artifact
+        // Signature feed (ticket #4): curated JSON embedded in the app,
+        // merged with the admin's on-disk overrides/extension point
+        // (%LOCALAPPDATA%\SSD Watchdog\signatures - code-review finding 4).
+        // It feeds the engine's matching, the exposure scan, and the artifact
         // watcher's locations.
-        var signatureFeed = SignatureFeed.LoadBundled();
+        var signatureFeed = SignatureFeed.Load(SignatureFeed.DefaultOnDiskDirectory);
 
         // Exposure scan + artifact watching (ticket #4): background adapters
         // feeding the same observation batch as the write-rate sampler.

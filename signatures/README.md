@@ -12,6 +12,23 @@ only land through a reviewed pull request (spec: Signature system).
 - `feedVersion` must stay `1`; bump it (and the loader) only for breaking
   schema changes.
 
+## On-disk signatures (local overrides)
+
+Without waiting for a new build, signatures can be added or fixed locally:
+drop `*.json` files (same schema) into
+`%LOCALAPPDATA%\SSD Watchdog\signatures\`. The app merges them onto the
+embedded feed at load:
+
+- An entry whose `id` matches an embedded one **replaces** it (the embedded
+  feed's order is kept).
+- A new `id` is **appended** after the embedded entries (file-name order).
+- Malformed files, newer `feedVersion`s, and id-less entries are skipped
+  (with a debug log) - never fatal, exactly like the embedded loader.
+
+This folder is the local override/extension point; this repo stays the
+PR-able source of truth. Propose anything worth keeping as a pull request
+above, so every machine gets it through a reviewed change.
+
 ## Schema
 
 ```jsonc
