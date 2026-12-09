@@ -25,6 +25,19 @@ public class SimpleViewCopyTests
         TopWriterProcess: process,
         StartedAt: DateTimeOffset.UnixEpoch);
 
+    // ---------- allowlisted writers (ticket #7): visible without alarm ----------
+
+    [Fact]
+    public void AllowlistedNoteIsCalmAndCountsCorrectly()
+    {
+        Assert.Equal(
+            "1 allowlisted writer is writing - no action taken.",
+            SimpleViewCopy.AllowlistedWritersNote(1));
+        Assert.Equal(
+            "3 allowlisted writers are writing - no action taken.",
+            SimpleViewCopy.AllowlistedWritersNote(3));
+    }
+
     // ---------- verdicts ----------
 
     [Fact]

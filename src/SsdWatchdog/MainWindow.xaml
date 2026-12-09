@@ -182,6 +182,14 @@
                            FontSize="12.5" Margin="2,6" TextWrapping="Wrap"
                            Foreground="{StaticResource MutedTextBrush}" />
 
+                <!-- Allowlisted writers (ticket #7): known-normal writers are
+                     visible without alarm - a muted line when one is writing,
+                     never an alert. Hidden when none is active. -->
+                <TextBlock x:Name="AllowlistedNote"
+                           Visibility="Collapsed"
+                           FontSize="12.5" Margin="2,6" TextWrapping="Wrap"
+                           Foreground="{StaticResource MutedTextBrush}" />
+
                 <!-- Known problems (ticket #4): named, signature-confirmed
                      problems with one fix action each. Red = known problem. -->
                 <StackPanel x:Name="KnownProblemsPanel" Visibility="Collapsed" Margin="0,8,0,0">
