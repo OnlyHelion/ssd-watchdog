@@ -317,7 +317,8 @@ public partial class App : Application
             engine.ProcessWriteTotals(),
             engine.IncidentTimeline(),
             _sqliteStore?.GetDriveDayHistory(DriveDayHistoryDays) ?? [],
-            _sqliteStore?.GetSelfFootprintHistory() ?? []);
+            _sqliteStore?.GetSelfFootprintHistory() ?? [],
+            engine.DeviceWearReports);
 
         window.Dispatcher.BeginInvoke(() =>
         {
