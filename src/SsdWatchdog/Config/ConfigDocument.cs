@@ -69,7 +69,7 @@ internal static class ConfigDocument
     /// The first-run file: the built-in defaults made explicit, indented, with
     /// the version marker - what an admin sees and edits.
     /// </summary>
-    public static string SerializeDefaults()
+    public static string SerializeDefaults(ViewMode viewMode = ViewMode.Simple)
     {
         var detection = DetectionConfig.Defaults;
         var monitoring = MonitoringConfig.Defaults;
@@ -111,6 +111,10 @@ internal static class ConfigDocument
             Allowlist = detection.Allowlist
                 .Select(e => new AllowlistEntryDto { Name = e.Name, Path = e.Path, Note = e.Note })
                 .ToList(),
+            View = new ViewSection
+            {
+                Mode = ViewConfig.ToFileString(viewMode),
+            },
         };
 
         return JsonSerializer.Serialize(document, WriteOptions);
@@ -291,7 +295,28 @@ internal static class ConfigDocument
                 "persistence.selfFootprintRetentionDays"),
         };
 
-        return new AppConfig(detectionConfig, monitoringConfig, persistenceConfig);
+        return new AppConfig(detectionConfig, monitoringConfig, persistenceConfig, MapView(document.View));
+    }
+
+    /// <summary>
+    /// The view section (ticket #8): additive like every other section -
+    /// missing section or key keeps the default (Simple); an unknown mode
+    /// value falls back with a debug log, never to a crash.
+    /// </summary>
+    private static ViewConfig MapView(ViewSection? section)
+    {
+        if (section?.Mode is not { } mode)
+        {
+            return ViewConfig.Defaults;
+        }
+
+        if (ViewConfig.ParseFileString(mode) is { } parsed)
+        {
+            return new ViewConfig(parsed);
+        }
+
+        Debug.WriteLine($"[ssd-watchdog] config 'view.mode' = '{mode}' is not a known view; using the default.");
+        return ViewConfig.Defaults;
     }
 
     private static IReadOnlyList<AllowlistEntry> MapAllowlist(List<AllowlistEntryDto>? entries)
@@ -358,6 +383,14 @@ internal static class ConfigDocument
         public PersistenceSection? Persistence { get; init; }
 
         public List<AllowlistEntryDto>? Allowlist { get; init; }
+
+        public ViewSection? View { get; init; }
+    }
+
+    /// <summary>The view-mode knob (ticket #8): which tier the window reopens in.</summary>
+    private sealed class ViewSection
+    {
+        public string? Mode { get; init; }
     }
 
     private sealed class DetectionSection

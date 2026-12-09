@@ -1,0 +1,401 @@
+using System.Globalization;
+using SsdWatchdog.Detection;
+using SsdWatchdog.Smart;
+
+namespace SsdWatchdog;
+
+/// <summary>
+/// Which wear-ring colour band a drive's wear percentage falls in (the
+/// prototype's wearClass: >= 40% red "hi", >= 20% amber "mid", below that
+/// blue "lo"). The wear rings use their OWN thresholds - they are not the
+/// Simple view's status colours (green is healthy there; low wear is BLUE).
+/// </summary>
+public enum WearRingClass
+{
+    /// <summary>Below 20% of rated endurance used: blue accent.</summary>
+    Low,
+
+    /// <summary>20% to below 40%: amber, attention.</summary>
+    Mid,
+
+    /// <summary>40% and above: red, alarm.</summary>
+    High,
+}
+
+/// <summary>
+/// The A1 drive-card trend mark: the latest COMPLETE day's TB/day against the
+/// average of the days before it. "Accelerating" (> 1.25x) is red; everything
+/// else steady (muted); None when there is not yet enough history to say
+/// anything honest.
+/// </summary>
+public enum TrendMark
+{
+    /// <summary>Not enough history for an honest trend (fewer than two complete days).</summary>
+    None,
+
+    /// <summary>Writing is within normal range of the recent past.</summary>
+    Steady,
+
+    /// <summary>The latest complete day is clearly above the recent average.</summary>
+    Accelerating,
+}
+
+/// <summary>
+/// Copy and figure formatting for the Advanced view (ticket #8): the A1
+/// dashboard's technical numerals and vocabulary.
+///
+/// Pure module: no WPF, no I/O, no state - unit-tested at the copy seam (the
+/// ticket 2/3/5 convention). The Advanced view serves power users, so
+/// technical figures live here (TBW, GB/day, MB/s); the Simple view keeps its
+/// jargon-free copy (SimpleViewCopy/WearCopy) untouched. Exact display strings
+/// follow the prototype/ui-variations A1 design (design source of truth -
+/// never merged): the ring numeral shows one decimal (p.toFixed(1)), chips
+/// carry their prototype vocabulary.
+/// </summary>
+public static class AdvancedViewCopy
+{
+    // ---------- wear rings ----------
+
+    /// <summary>
+    /// The ring colour band for a wear percentage, at the prototype's
+    /// thresholds: >= 40% high (red), >= 20% mid (amber), below that low
+    /// (blue). Out-of-range values classify by the same rule after clamping
+    /// the fill (an NVMe percentage above 100 is still "high").
+    /// </summary>
+    public static WearRingClass ClassifyWearRing(double percentOfRatedEndurance) =>
+        percentOfRatedEndurance >= 40
+            ? WearRingClass.High
+            : percentOfRatedEndurance >= 20
+                ? WearRingClass.Mid
+                : WearRingClass.Low;
+
+    /// <summary>
+    /// The ring's filled fraction (0..1) for the stroke-dash geometry,
+    /// clamped: a negative or above-100 percentage never overflows the ring.
+    /// </summary>
+    public static double RingFillFraction(double percentOfRatedEndurance) =>
+        Math.Clamp(percentOfRatedEndurance, 0, 100) / 100.0;
+
+    /// <summary>
+    /// The ring numeral: one decimal, always (the prototype's p.toFixed(1)).
+    /// </summary>
+    public static string FormatWearPercent(double percentOfRatedEndurance) =>
+        percentOfRatedEndurance.ToString("0.0", CultureInfo.InvariantCulture);
+
+    // ---------- TB/day trend ----------
+
+    /// <summary>The multiplier over the prior-day average that counts as "accelerating".</summary>
+    private const double AcceleratingFactor = 1.25;
+
+    /// <summary>
+    /// The trend for a series of COMPLETE days' TB/day totals (the partial
+    /// current day is NOT in the series - it is the "now" figure). The latest
+    /// day is compared against the average of all the days before it: above
+    /// 1.25x the average is accelerating; anything else steady. Fewer than
+    /// two days: no honest trend yet.
+    /// </summary>
+    public static TrendMark EvaluateTrend(IReadOnlyList<double> completeDaysTbPerDay)
+    {
+        if (completeDaysTbPerDay.Count < 2)
+        {
+            return TrendMark.None;
+        }
+
+        double latest = completeDaysTbPerDay[^1];
+        double baseline = completeDaysTbPerDay.Take(completeDaysTbPerDay.Count - 1).Average();
+        return latest > baseline * AcceleratingFactor
+            ? TrendMark.Accelerating
+            : TrendMark.Steady;
+    }
+
+    /// <summary>The trend mark's text (the prototype's vocabulary; None is silent).</summary>
+    public static string TrendText(TrendMark mark) => mark switch
+    {
+        TrendMark.Accelerating => "▲ accelerating",
+        TrendMark.Steady => "— steady",
+        _ => string.Empty,
+    };
+
+    /// <summary>
+    /// The sparkline row's "now" figure: today's TB/day, in TB above 0.1 and
+    /// in GB below it (a 0.02 TB/day figure reads as noise; the honest unit
+    /// carries the value). Value and unit come back as a pair for the view.
+    /// </summary>
+    public static (string Value, string Unit) TbPerDayNow(double tbPerDay) => tbPerDay >= 0.1
+        ? (tbPerDay.ToString("0.0", CultureInfo.InvariantCulture), "TB/day now")
+        : ((tbPerDay * 1000).ToString("0.#", CultureInfo.InvariantCulture), "GB/day now");
+
+    // ---------- sparkline geometry ----------
+
+    /// <summary>
+    /// Sparkline points for a series of daily values, min/max-normalised into
+    /// a w x h box - the prototype's spark(): x spans the box, y leaves a 2px
+    /// margin top and bottom, and a flat series (max == min) sits at the
+    /// bottom instead of dividing by zero. Fewer than two values: no line.
+    /// </summary>
+    public static IReadOnlyList<(double X, double Y)> SparklinePoints(
+        IReadOnlyList<double> values,
+        double width,
+        double height)
+    {
+        if (values.Count < 2)
+        {
+            return [];
+        }
+
+        double min = values.Min();
+        double max = values.Max();
+        double span = (max - min) == 0 ? 1 : (max - min);
+
+        var points = new List<(double X, double Y)>(values.Count);
+        for (int i = 0; i < values.Count; i++)
+        {
+            double x = i / (double)(values.Count - 1) * width;
+            double y = height - 2 - ((values[i] - min) / span) * (height - 4);
+            points.Add((x, y));
+        }
+
+        return points;
+    }
+
+    // ---------- drive-card figures ----------
+
+    /// <summary>
+    /// A written total in decimal TB, switching to whole GB below 1 TB (the
+    /// HDD path's figure; WearCopy keeps the same switch for the Simple view).
+    /// </summary>
+    public static string FormatTbTotal(double tb) =>
+        tb >= 1
+            ? $"{tb.ToString("0.0", CultureInfo.InvariantCulture)} TB"
+            : $"{(tb * 1000).ToString("0", CultureInfo.InvariantCulture)} GB";
+
+    /// <summary>The ring's sub-label: the drive's rated endurance, in TB.</summary>
+    public static string TbwSubLabel(double ratedTbwTb) =>
+        $"of {ratedTbwTb.ToString("0.#", CultureInfo.InvariantCulture)} TB TBW";
+
+    /// <summary>
+    /// The TBW-path facts line (the prototype's fact1): written total against
+    /// the rating (or the endurance percentage when no totals are reported),
+    /// power-on hours, and the drive's own health verdict. Missing figures
+    /// are omitted honestly; health always says something (unknown included).
+    /// </summary>
+    public static string TbwFactsLine(WearInfo wear)
+    {
+        var parts = new List<string>();
+
+        if (wear.WrittenTb is double writtenTb && wear.RatedTbwTb is double ratedTbwTb)
+        {
+            parts.Add($"{writtenTb.ToString("0.#", CultureInfo.InvariantCulture)} / {ratedTbwTb.ToString("0.#", CultureInfo.InvariantCulture)} TB written");
+        }
+        else if (wear.PercentOfRatedEndurance is double percent)
+        {
+            parts.Add($"{percent.ToString("0.0", CultureInfo.InvariantCulture)}% of rated endurance used");
+        }
+
+        if (wear.PowerOnHours is long powerOnHours)
+        {
+            parts.Add($"{powerOnHours.ToString("N0", CultureInfo.InvariantCulture)} h power-on");
+        }
+
+        parts.Add($"health {HealthWord(wear.HealthPassed)}");
+        return string.Join(" · ", parts);
+    }
+
+    /// <summary>
+    /// The HDD fallback's facts line (no TBW rating): the drive's own health
+    /// verdict is the honest figure to show.
+    /// </summary>
+    public static string HddFactsLine(WearInfo wear) => $"Health: {HealthWord(wear.HealthPassed)}";
+
+    private static string HealthWord(bool? healthPassed) => healthPassed switch
+    {
+        true => "Passed",
+        false => "Failed",
+        _ => "unknown",
+    };
+
+    /// <summary>Shown on a drive card before the first hourly SMART sample lands.</summary>
+    public const string WearPendingNote = "No SMART data yet - the first hourly sample is pending.";
+
+    /// <summary>Shown on a drive card when SMART could not be read this cycle.</summary>
+    public const string WearUnavailableNote = "SMART could not be read for this drive.";
+
+    /// <summary>Shown on a drive card when SMART reports nothing numeric (no percentage, no totals).</summary>
+    public const string NoWearFiguresNote = "No wear figures reported for this drive.";
+
+    // ---------- empty states (honest notes while data is still gathering) ----------
+
+    public const string NoWritersNote = "No writers recorded in the last 24 hours.";
+    public const string NoIncidentsNote = "No incidents yet - your drives are quiet.";
+    public const string NoExposuresNote = "No exposure findings so far.";
+    public const string NoFootprintNote = "The watchdog has not measured its own footprint yet.";
+
+    /// <summary>The ring sub-label when the drive has a percentage but no curated TBW rating.</summary>
+    public const string RatedEnduranceSubLabel = "of rated endurance";
+
+    // ---------- leaderboard figures ----------
+
+    /// <summary>The GB/day figure's numeral (one decimal; the unit is its own label).</summary>
+    public static string FormatGbPerDayValue(double bytes) =>
+        (bytes / 1_000_000_000).ToString("0.0", CultureInfo.InvariantCulture);
+
+    /// <summary>The "right now" MB/s figure's numeral (one decimal).</summary>
+    public static string FormatMbPerSecondValue(double bytesPerSecond) =>
+        (bytesPerSecond / 1_000_000).ToString("0.0", CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// The leaderboard bar's fraction of the track: this writer's GB/day over
+    /// the top writer's. Clamped to the track; no writers yet means no bar.
+    /// </summary>
+    public static double BarFraction(double gbPerDay, double maxGbPerDay) =>
+        maxGbPerDay <= 0 ? 0 : Math.Clamp(gbPerDay / maxGbPerDay, 0, 1);
+
+    // ---------- incident timeline vocabulary ----------
+
+    /// <summary>The timeline's kind chip text (the prototype's KIND_CHIP vocabulary).</summary>
+    public static string IncidentKindText(IncidentRule rule) => rule switch
+    {
+        IncidentRule.SignatureMatch => "Signature",
+        _ => "Anomaly", // generic rules: sustained idle write, daily budget
+    };
+
+    /// <summary>
+    /// The timeline's severity word: an open Signature-confirmed problem is
+    /// Active (red), an open generic anomaly is Watch (amber); a dismissed
+    /// episode of either is Resolved (green).
+    /// </summary>
+    public static string IncidentSeverityWord(IncidentSeverity severity, bool isOpen)
+    {
+        if (!isOpen)
+        {
+            return "Resolved";
+        }
+
+        return severity == IncidentSeverity.KnownProblem ? "Active" : "Watch";
+    }
+
+    /// <summary>
+    /// The timeline item's title: what happened, naming the subject. The
+    /// Signature variant carries the feed's plain-language note (e.g. "known
+    /// NVIDIA graphics driver bug") when the App can resolve it.
+    /// </summary>
+    public static string IncidentTitle(IncidentEpisode episode, string? softwareNote) => episode.Rule switch
+    {
+        IncidentRule.SustainedIdleWrite =>
+            $"Sustained idle writes on {episode.Drive ?? "an unknown drive"}",
+        IncidentRule.DailyBudgetExceeded =>
+            $"{episode.Subject} exceeded its daily write budget",
+        _ => softwareNote is not null
+            ? $"{episode.Subject} - {softwareNote}"
+            : $"{episode.Subject} - signature match",
+    };
+
+    /// <summary>
+    /// The timeline item's body: who was behind the episode and where, in
+    /// technical terms (the Advanced view serves power users).
+    /// </summary>
+    public static string IncidentBody(IncidentEpisode episode)
+    {
+        if (episode.Rule == IncidentRule.DailyBudgetExceeded)
+        {
+            var budget = "Rolling 24-hour total crossed the per-process budget.";
+            return episode.TopWriterProcess != episode.Subject
+                ? $"{budget} Biggest writer: {episode.TopWriterProcess}."
+                : budget;
+        }
+
+        string writer = episode.TopWriterProcess == DetectionEngine.UnknownWriter
+            ? "unknown"
+            : episode.TopWriterProcess;
+        return episode.Drive is { } drive
+            ? $"Biggest writer: {writer} · on drive {drive}"
+            : $"Biggest writer: {writer}";
+    }
+
+    /// <summary>
+    /// The lifecycle marks (ticket #7's episode fields): when the episode
+    /// opened, its last re-fire, and its dismissal. <paramref name="formatTime"/>
+    /// renders an instant for the meta line (the App passes the local-time
+    /// formatter); marks that did not happen are simply absent.
+    /// </summary>
+    public static string IncidentLifecycleLine(IncidentEpisode episode, Func<DateTimeOffset, string> formatTime)
+    {
+        var parts = new List<string> { $"Opened {formatTime(episode.OpenedUtc)}" };
+
+        if (episode.LastSeenUtc is { } lastSeen && lastSeen != episode.OpenedUtc)
+        {
+            parts.Add($"last seen {formatTime(lastSeen)}");
+        }
+
+        if (episode.DismissedUtc is { } dismissed)
+        {
+            parts.Add($"dismissed {formatTime(dismissed)}");
+        }
+
+        return string.Join(" · ", parts);
+    }
+
+    /// <summary>
+    /// A timeline instant rendered for humans: local time, "MMM d, HH:mm"
+    /// (invariant - the UI is English-only by spec, and figures stay stable).
+    /// </summary>
+    public static string FormatTimelineTime(DateTimeOffset utc) =>
+        utc.ToLocalTime().ToString("MMM d, HH:mm", CultureInfo.InvariantCulture);
+
+    // ---------- exposure panel ----------
+
+    /// <summary>
+    /// The exposure table's state word: vendor-confirmed bugs are AFFECTED
+    /// (red); report-based complaints are WATCH (amber).
+    /// </summary>
+    public static string ExposureStateWord(bool vendorConfirmed) => vendorConfirmed ? "AFFECTED" : "WATCH";
+
+    // ---------- Self-footprint panel ----------
+
+    /// <summary>
+    /// The dogfooding claim (user story 32): the panel's figures are produced
+    /// by the same counters the app watches - verifiable, not a promise.
+    /// </summary>
+    public const string SelfFootprintNote = "Measured with the same counters SSD Watchdog watches.";
+
+    /// <summary>Today's Self-footprint numeral, in the honest unit (GB above 1 GB, MB below).</summary>
+    public static string FootprintTodayValue(double bytes) => bytes >= 1_000_000_000
+        ? (bytes / 1_000_000_000).ToString("0.0", CultureInfo.InvariantCulture)
+        : (bytes / 1_000_000).ToString("0.0", CultureInfo.InvariantCulture);
+
+    /// <summary>Today's figure's unit label.</summary>
+    public static string FootprintTodayUnit(double bytes) =>
+        bytes >= 1_000_000_000 ? "GB/day" : "MB/day";
+
+    /// <summary>The cumulative Self-footprint numeral (the stored daily totals).</summary>
+    public static string FootprintTotalValue(double bytes) => bytes >= 1_000_000_000
+        ? (bytes / 1_000_000_000).ToString("0.0", CultureInfo.InvariantCulture)
+        : (bytes / 1_000_000).ToString("0.0", CultureInfo.InvariantCulture);
+
+    /// <summary>The cumulative figure's unit label, carrying the day count.</summary>
+    public static string FootprintTotalUnit(double bytes, int days)
+    {
+        string unit = bytes >= 1_000_000_000 ? "GB" : "MB";
+        return $"{unit} / {days} {(days == 1 ? "day" : "days")}";
+    }
+
+    // ---------- panel headings and chips (the prototype's exact strings) ----------
+
+    public const string LiveStripLabel = "WRITING NOW";
+
+    /// <summary>The dashboard header's sub-line prefix: "HISTORY & WEAR · &lt;generated&gt;".</summary>
+    public const string HistoryWearSubLabel = "HISTORY & WEAR";
+
+    public const string TopWritersHeading = "Top writers today · Runaway writers watch";
+    public const string TimelineHeading = "Incident timeline";
+    public const string ExposureHeading = "Exposure scan";
+    public const string SelfFootprintHeading = "Self-footprint";
+
+    /// <summary>Chip texts (the prototype's chip vocabulary; tints live in the skin).</summary>
+    public const string ChipSignatureMatch = "Signature match";
+    public const string ChipAnomaly = "Anomaly";
+    public const string ChipAllowlisted = "Allowlisted";
+    public const string ChipSelf = "Self-footprint";
+    public const string ChipContext = "Context";
+    public const string ChipIdle = "writing while idle";
+}

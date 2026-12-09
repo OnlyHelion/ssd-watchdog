@@ -25,7 +25,7 @@ public sealed class MonitorLoop : IDisposable
     private readonly DetectionEngine _engine;
     private readonly MonitoringConfig _config;
     private readonly IAlertSink _alertSink;
-    private readonly Action<DetectionResult> _onResult;
+    private readonly Action<DetectionResult, LiveWritesSnapshot> _onResult;
     private readonly IInstalledVersionScanner? _versionScanner;
     private readonly IArtifactWatcher? _artifactWatcher;
     private readonly IWriteRateEnricher? _writeRateEnricher;
@@ -41,7 +41,7 @@ public sealed class MonitorLoop : IDisposable
         DetectionEngine engine,
         MonitoringConfig config,
         IAlertSink alertSink,
-        Action<DetectionResult> onResult,
+        Action<DetectionResult, LiveWritesSnapshot> onResult,
         IInstalledVersionScanner? versionScanner = null,
         IArtifactWatcher? artifactWatcher = null,
         IWriteRateEnricher? writeRateEnricher = null,
@@ -174,7 +174,9 @@ public sealed class MonitorLoop : IDisposable
             // its IIncidentStore seam (the single incident writer) - nothing
             // to do here.
 
-            _onResult(result);
+            // Ticket #8: the Advanced view also wants WHO is writing right
+            // now - the tick's rates and the idle signal ride along.
+            _onResult(result, new LiveWritesSnapshot(processes, isIdle, nowUtc));
         }
         catch (Exception)
         {

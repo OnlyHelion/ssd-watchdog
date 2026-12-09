@@ -33,6 +33,26 @@ public class WearSeamTests
     }
 
     [Fact]
+    public void WearCarriesTheDeviceProtocolForTheAdvancedView()
+    {
+        // Ticket #8: the Advanced view's drive cards show the interface tag
+        // (NVMe/ATA) - the protocol rides along on the wear info.
+        var nvmeSnapshot = new SmartDeviceSnapshot(
+            DeviceName: "/dev/sdf",
+            ModelName: "Samsung SSD 980 PRO 1TB",
+            Protocol: SmartDeviceProtocol.Nvme,
+            EnduranceUsedPercent: 6);
+        var ataSnapshot = new SmartDeviceSnapshot(
+            DeviceName: "\\\\.\\PHYSICALDRIVE1",
+            ModelName: "WDC WD10EZRZ",
+            Protocol: SmartDeviceProtocol.Ata,
+            DataUnitsWritten: 1000);
+
+        Assert.Equal(SmartDeviceProtocol.Nvme, WearFor(nvmeSnapshot)?.Protocol);
+        Assert.Equal(SmartDeviceProtocol.Ata, WearFor(ataSnapshot)?.Protocol);
+    }
+
+    [Fact]
     public void NvmeDriveShowsItsEnduranceUsedPercentage()
     {
         // Mirrors the real 980 PRO reading on the test machine: percentage_used 6.

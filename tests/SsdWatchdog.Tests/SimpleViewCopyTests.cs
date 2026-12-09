@@ -180,7 +180,6 @@ public class SimpleViewCopyTests
         [
             SimpleViewPlaceholder.BrandName,
             SimpleViewPlaceholder.BrandTagline,
-            SimpleViewPlaceholder.AdvancedNote,
             SimpleViewPlaceholder.FooterLine,
             SimpleViewCopy.AllClearVerdict,
             SimpleViewCopy.ProblemVerdict(["C:", "D:"]),

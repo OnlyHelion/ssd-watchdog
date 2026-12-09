@@ -55,6 +55,10 @@ public partial class App : Application
     private SqliteStore? _sqliteStore;
     private RollupRecorder? _rollupRecorder;
     private SelfFootprintMeter? _selfFootprintMeter;
+    private DetectionEngine? _engine;
+
+    /// <summary>Days of per-drive history the Advanced view's trend/sparkline reads.</summary>
+    private const int DriveDayHistoryDays = 8;
 
     private IStartWithWindowsEntry _startWithWindows = null!;
     private FirstRunStartupOffer _firstRunOffer = null!;
@@ -79,7 +83,12 @@ public partial class App : Application
             Debug.WriteLine($"[ssd-watchdog] SetCurrentProcessExplicitAppUserModelId failed: 0x{aumidResult:X8}");
         }
 
-        _mainWindow = new MainWindow();
+        _mainWindow = new MainWindow
+        {
+            // The view choice survives restarts (ticket #8): the config
+            // file's view section decides which tier the window opens in.
+            InitialViewMode = ConfigFile.Load().View.Mode,
+        };
 
         // Start-with-Windows state + the one-time first-run offer (ticket 9).
         _startWithWindows = new WindowsStartWithWindowsEntry();
@@ -168,7 +177,31 @@ public partial class App : Application
             SystemClock.Instance,
             signatureFeed.Signatures,
             incidentStore: incidentStore);
+        _engine = engine;
         var toastSink = new AnomalyToastSink(detectionConfig);
+
+        // The Advanced view's timeline names Signature-confirmed incidents
+        // from the curated feed (ticket #8); a Signature missing from the
+        // feed degrades gracefully to the generic title (ticket #7).
+        MainWindow mainWindow = _mainWindow!; // OnStartup creates the window before StartMonitoring.
+        var signaturesById = signatureFeed.Signatures.ToDictionary(s => s.Id, StringComparer.OrdinalIgnoreCase);
+        mainWindow.SignatureNoteResolver = signatureId =>
+            signatureId is not null && signaturesById.TryGetValue(signatureId, out var signature)
+                ? signature.Confidence == SignatureConfidence.VendorConfirmed
+                    ? $"known {signature.Software} bug"
+                    : $"reported {signature.Software} problem"
+                : null;
+
+        // The timeline's dismiss action (ticket #8): the engine is the single
+        // incident writer; dismissal is terminal, the episode stays as
+        // history, and the timeline refreshes immediately.
+        mainWindow.DismissIncident += incidentId =>
+        {
+            if (_engine?.Dismiss(incidentId) == true)
+            {
+                mainWindow.UpdateTimeline(_engine.IncidentTimeline());
+            }
+        };
 
         // Allowlist path verification (ticket #7): resolves image paths only
         // for candidates matching a path-bearing allowlist entry; a no-op
@@ -254,22 +287,37 @@ public partial class App : Application
 
     /// <summary>
     /// Detection results arrive on the monitor loop's background thread; the
-    /// Simple view updates on the UI thread. The Self-footprint figure
-    /// (ticket #6) rides along: null while the meter is not measuring yet
-    /// (the footer then hides itself rather than show a fake zero).
+    /// views update on the UI thread. The snapshot carries everything both
+    /// tiers need (ticket #8): the result, the tick's live write rates, the
+    /// leaderboard projection, the incident timeline, the per-drive day
+    /// history, and the Self-footprint figures. The Self-footprint total is
+    /// null while the meter is not measuring yet (the footer then hides
+    /// itself rather than show a fake zero).
     /// </summary>
-    private void PublishResult(DetectionResult result)
+    private void PublishResult(DetectionResult result, LiveWritesSnapshot live)
     {
         var window = _mainWindow;
         var sampler = _sampler;
-        if (window is null || sampler is null)
+        var engine = _engine;
+        if (window is null || sampler is null || engine is null)
         {
             return;
         }
 
-        bool driveSignalHealthy = sampler.DriveSignalHealthy;
-        long? selfFootprintTodayBytes = _selfFootprintMeter?.TodayBytes;
-        window.Dispatcher.BeginInvoke(() => window.UpdateFromResult(result, driveSignalHealthy, selfFootprintTodayBytes));
+        // Built on the monitor thread: every surface read here is locked or
+        // monitor-thread-owned (engine lifecycle gate, store gate, budget
+        // accumulation). The immutable snapshot crosses to the UI thread.
+        var snapshot = new UiSnapshot(
+            result,
+            sampler.DriveSignalHealthy,
+            _selfFootprintMeter?.TodayBytes,
+            live,
+            engine.ProcessWriteTotals(),
+            engine.IncidentTimeline(),
+            _sqliteStore?.GetDriveDayHistory(DriveDayHistoryDays) ?? [],
+            _sqliteStore?.GetSelfFootprintHistory() ?? []);
+
+        window.Dispatcher.BeginInvoke(() => window.UpdateFromResult(snapshot));
     }
 
     private ContextMenu BuildTrayMenu()

@@ -128,7 +128,15 @@ public sealed record ExposureResult(
     string Version,
 
     /// <summary>The one clear fix action, in plain language (version numbers allowed here).</summary>
-    string FixAction);
+    string FixAction,
+
+    /// <summary>
+    /// The affected range as plain text (ticket #8: the Advanced view's
+    /// Exposure table shows it - the feed's bounds spec rendered, e.g.
+    /// "621.14 - 621.24"; several ranges join with " or "). Null when the
+    /// feed entry carries no describable range.
+    /// </summary>
+    string? AffectedRange = null);
 
 /// <summary>Everything the Detection Engine emits for one observation tick.</summary>
 public sealed record DetectionResult(
