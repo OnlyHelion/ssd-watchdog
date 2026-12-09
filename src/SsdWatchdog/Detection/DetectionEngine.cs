@@ -204,7 +204,7 @@ public sealed class DetectionEngine
 
         foreach (var p in batch.Processes)
         {
-            if (_config.AllowlistedProcesses.Contains(p.ProcessName))
+            if (IsAllowlisted(p))
             {
                 continue;
             }
@@ -212,6 +212,15 @@ public sealed class DetectionEngine
             _writerCandidates[p.ProcessName] = Math.Max(_writerCandidates.GetValueOrDefault(p.ProcessName), p.BytesPerSecond);
         }
     }
+
+    /// <summary>
+    /// True when the writer is on the allowlist (ticket #7): identity matching
+    /// normalises the instance name ("#N" suffixes, ".exe", casing); a
+    /// path-bearing entry additionally requires the resolved image path to
+    /// match (an unresolvable path never suppresses).
+    /// </summary>
+    private bool IsAllowlisted(ProcessWriteRate process) =>
+        Allowlist.Match(_config.Allowlist, process.ProcessName, process.ImagePath) is not null;
 
     private void RaiseSustainedIdleWrites(
         ObservationBatch batch,
@@ -286,7 +295,7 @@ public sealed class DetectionEngine
 
         foreach (var p in batch.Processes)
         {
-            if (_config.AllowlistedProcesses.Contains(p.ProcessName))
+            if (IsAllowlisted(p))
             {
                 continue;
             }

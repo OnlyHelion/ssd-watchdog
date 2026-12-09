@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using System.Text;
 
 namespace SsdWatchdog.Monitoring;
 
@@ -35,4 +36,33 @@ internal static class NativeMethods
     /// </summary>
     [DllImport("shell32.dll", CharSet = CharSet.Unicode, EntryPoint = "SetCurrentProcessExplicitAppUserModelID")]
     public static extern int SetCurrentProcessExplicitAppUserModelId([MarshalAs(UnmanagedType.LPWStr)] string appID);
+
+    /// <summary>
+    /// Opens a handle to a process with limited query information - enough
+    /// for <see cref="QueryFullProcessImageName"/> and granted without
+    /// elevation for the processes a per-user tray app watches (ticket #7:
+    /// allowlist path verification).
+    /// </summary>
+    [DllImport("kernel32.dll", SetLastError = true)]
+    public static extern IntPtr OpenProcess(
+        uint dwDesiredAccess,
+        [MarshalAs(UnmanagedType.Bool)] bool bInheritHandle,
+        int dwProcessId);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool CloseHandle(IntPtr hObject);
+
+    /// <summary>
+    /// Full image path of a process (Unicode). <paramref name="lpdwSize"/> is
+    /// the buffer capacity in characters and receives the length written; on
+    /// failure with ERROR_INSUFFICIENT_BUFFER it receives the required size.
+    /// </summary>
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool QueryFullProcessImageName(
+        IntPtr hProcess,
+        int dwFlags,
+        StringBuilder lpExeName,
+        ref int lpdwSize);
 }
