@@ -61,6 +61,14 @@ public sealed class AdvancedViewData
 
     public IReadOnlyList<DriveCardViewModel> DriveCards { get; init; } = [];
 
+    /// <summary>
+    /// The named-devices cards (code-review finding 7): per-device wear for
+    /// devices NO drive letter maps to - the devices the drive cards above
+    /// cannot cover (recovery-only disks, unresolved mappings). Empty on a
+    /// fully mapped PC: the section then simply does not show.
+    /// </summary>
+    public IReadOnlyList<NamedDeviceCardViewModel> NamedDevices { get; init; } = [];
+
     public IReadOnlyList<WriterRowViewModel> Writers { get; init; } = [];
 
     public IReadOnlyList<IncidentRowViewModel> Incidents { get; init; } = [];
@@ -80,6 +88,7 @@ public sealed class AdvancedViewData
         LiveWriters = BuildLiveWriters(snapshot.Live),
         LiveTotalText = BuildLiveTotalText(snapshot.Live),
         DriveCards = BuildDriveCards(snapshot),
+        NamedDevices = BuildNamedDevices(snapshot),
         Writers = BuildWriters(snapshot),
         Incidents = BuildTimeline(snapshot.Timeline, softwareNoteFor),
         Exposures = BuildExposures(snapshot.Result.Exposures),
@@ -177,12 +186,7 @@ public sealed class AdvancedViewData
                 card.HasRing = true;
                 card.WearPercentText = AdvancedViewCopy.FormatWearPercent(percent);
                 card.RingClass = AdvancedViewCopy.ClassifyWearRing(percent);
-                double fill = AdvancedViewCopy.RingFillFraction(percent);
-                card.RingDash = new DoubleCollection
-                {
-                    fill * RingDashCircumference,
-                    RingDashCircumference, // one full circumference guarantees a single dash
-                };
+                card.RingDash = RingDashFor(percent);
                 card.TbwSubLabel = wear.RatedTbwTb is { } rated
                     ? AdvancedViewCopy.TbwSubLabel(rated)
                     : AdvancedViewCopy.RatedEnduranceSubLabel;
@@ -264,6 +268,84 @@ public sealed class AdvancedViewData
                 ? $"{card.WrittenTotalText} written total"
                 : card.NoteText ?? "no wear data";
         return $"{card.Drive} drive - {figure}";
+    }
+
+    /// <summary>
+    /// The ring's stroke-dash geometry for a wear percentage (WPF dash units -
+    /// see <see cref="AdvancedViewData"/> remarks). Shared by the drive cards
+    /// and the named-device cards (code-review finding 7).
+    /// </summary>
+    private static DoubleCollection RingDashFor(double percent) =>
+        new()
+        {
+            AdvancedViewCopy.RingFillFraction(percent) * RingDashCircumference,
+            RingDashCircumference, // one full circumference guarantees a single dash
+        };
+
+    // ---------- named devices (code-review finding 7) ----------
+
+    private static IReadOnlyList<NamedDeviceCardViewModel> BuildNamedDevices(UiSnapshot snapshot) =>
+        snapshot.DeviceWearReports
+            .Where(r => r.Drive is null) // mapped devices already have drive cards
+            .OrderBy(r => r.DeviceName, StringComparer.OrdinalIgnoreCase)
+            .Select(BuildNamedDeviceCard)
+            .ToList();
+
+    /// <summary>
+    /// One named-device card: the drive card's wear path (ring / written
+    /// total / honest note + facts) under the device's own name. NO
+    /// trend/sparkline/today-rate: unmapped devices have no drive-day rows -
+    /// an honest omission, never a fabricated series.
+    /// </summary>
+    private static NamedDeviceCardViewModel BuildNamedDeviceCard(DeviceWearReport report)
+    {
+        var card = new NamedDeviceCardViewModel { DeviceName = report.DeviceName };
+        WearInfo wear = report.Wear;
+
+        card.ModelName = wear.ModelName;
+        card.InterfaceTag = wear.Protocol switch
+        {
+            SmartDeviceProtocol.Nvme => "NVMe",
+            SmartDeviceProtocol.Ata => "ATA",
+            _ => null,
+        };
+
+        if (!wear.SmartAvailable)
+        {
+            card.NoteText = AdvancedViewCopy.WearUnavailableNote;
+        }
+        else if (wear.PercentOfRatedEndurance is { } percent)
+        {
+            card.HasRing = true;
+            card.WearPercentText = AdvancedViewCopy.FormatWearPercent(percent);
+            card.RingClass = AdvancedViewCopy.ClassifyWearRing(percent);
+            card.RingDash = RingDashFor(percent);
+            card.TbwSubLabel = wear.RatedTbwTb is { } rated
+                ? AdvancedViewCopy.TbwSubLabel(rated)
+                : AdvancedViewCopy.RatedEnduranceSubLabel;
+            card.RingAutomationName =
+                $"{card.WearPercentText} percent of TBW rating used";
+            card.FactsLine = AdvancedViewCopy.TbwFactsLine(wear);
+        }
+        else if (wear.WrittenTb is { } writtenTb)
+        {
+            card.HasWrittenTotal = true;
+            card.WrittenTotalText = AdvancedViewCopy.FormatTbTotal(writtenTb);
+            card.WrittenTotalSubLabel = "written total · no TBW rating";
+            card.FactsLine = AdvancedViewCopy.HddFactsLine(wear);
+        }
+        else
+        {
+            card.NoteText = AdvancedViewCopy.NoWearFiguresNote;
+            card.FactsLine = AdvancedViewCopy.HddFactsLine(wear);
+        }
+
+        card.AutomationName = card.HasRing
+            ? $"{card.DeviceName} - {card.WearPercentText}% of TBW rating used"
+            : card.HasWrittenTotal
+                ? $"{card.DeviceName} - {card.WrittenTotalText} written total"
+                : $"{card.DeviceName} - {card.NoteText ?? "no wear data"}";
+        return card;
     }
 
     // ---------- top-writers leaderboard ----------
@@ -485,6 +567,57 @@ public sealed class DriveCardViewModel
     public string TodayRateValue { get; set; } = string.Empty;
 
     public string TodayRateUnit { get; set; } = string.Empty;
+
+    public string AutomationName { get; set; } = string.Empty;
+
+    public override string ToString() => AutomationName;
+}
+
+/// <summary>
+/// One named-device card (code-review finding 7): a device with NO drive-letter
+/// mapping (recovery-only disk, unresolved letter) - the drive card's wear path
+/// under the device's own name, minus trend/sparkline (no drive-day rows exist
+/// for it: an honest omission).
+/// </summary>
+public sealed class NamedDeviceCardViewModel
+{
+    /// <summary>The smartctl device name (e.g. "/dev/sde" or "\\.\PHYSICALDRIVE4").</summary>
+    public required string DeviceName { get; set; }
+
+    public string ModelName { get; set; } = string.Empty;
+
+    /// <summary>The interface tag ("NVMe"/"ATA"); null hides the tag.</summary>
+    public string? InterfaceTag { get; set; }
+
+    // --- ring path (percentage of rated endurance known) ---
+
+    public bool HasRing { get; set; }
+
+    public string WearPercentText { get; set; } = string.Empty;
+
+    public WearRingClass RingClass { get; set; }
+
+    /// <summary>StrokeDashArray: [filled dash-units, full circumference].</summary>
+    public DoubleCollection RingDash { get; set; } = new();
+
+    public string? TbwSubLabel { get; set; }
+
+    /// <summary>The ring's automation name: the value is always labelled.</summary>
+    public string RingAutomationName { get; set; } = string.Empty;
+
+    // --- HDD fallback path (no TBW rating) ---
+
+    public bool HasWrittenTotal { get; set; }
+
+    public string WrittenTotalText { get; set; } = string.Empty;
+
+    public string? WrittenTotalSubLabel { get; set; }
+
+    // --- shared ---
+
+    public string? FactsLine { get; set; }
+
+    public string? NoteText { get; set; }
 
     public string AutomationName { get; set; } = string.Empty;
 

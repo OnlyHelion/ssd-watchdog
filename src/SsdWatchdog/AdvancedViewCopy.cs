@@ -391,6 +391,11 @@ public static class AdvancedViewCopy
     public const string ExposureHeading = "Exposure scan";
     public const string SelfFootprintHeading = "Self-footprint";
 
+    /// <summary>The named-devices section's heading (code-review finding 7):
+    /// the devices no drive-letter card covers. The section hides when there
+    /// are none - on a fully mapped PC it simply is not there.</summary>
+    public const string OtherDevicesHeading = "Other devices · no drive letter mapped";
+
     /// <summary>Chip texts (the prototype's chip vocabulary; tints live in the skin).</summary>
     public const string ChipSignatureMatch = "Signature match";
     public const string ChipAnomaly = "Anomaly";

@@ -274,7 +274,7 @@ public sealed class DetectionEngine
             var snapshot = observation.Snapshot;
             var wear = WearMath.Compute(snapshot, _tbwRatings);
             reports[snapshot.DeviceName] = new DeviceWearReport(
-                snapshot.DeviceName, snapshot.ModelName, snapshot.Protocol, wear, now);
+                snapshot.DeviceName, snapshot.ModelName, snapshot.Protocol, observation.Drive, wear, now);
 
             if (observation.Drive is { } drive)
             {

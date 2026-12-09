@@ -1,6 +1,7 @@
 using SsdWatchdog.Detection;
 using SsdWatchdog.Monitoring;
 using SsdWatchdog.Persistence;
+using SsdWatchdog.Smart;
 
 namespace SsdWatchdog;
 
@@ -8,9 +9,11 @@ namespace SsdWatchdog;
 /// Everything the main window needs for one publish (ticket #8): the engine's
 /// DetectionResult plus the Advanced view's feeds - the tick's live write
 /// rates, the leaderboard projection, the incident timeline, the per-drive
-/// day history (trend + sparkline), and the Self-footprint figures. Built on
-/// the monitor thread (locked engine/store surfaces only) and marshalled to
-/// the UI thread as one immutable object - the views stay thin projections.
+/// day history (trend + sparkline), the Self-footprint figures, and the
+/// per-device wear reports (code-review finding 7: the named-devices section
+/// for devices no drive letter maps to). Built on the monitor thread (locked
+/// engine/store surfaces only) and marshalled to the UI thread as one
+/// immutable object - the views stay thin projections.
 /// </summary>
 public sealed record UiSnapshot(
     DetectionResult Result,
@@ -25,4 +28,6 @@ public sealed record UiSnapshot(
     /// <summary>Per-drive/day totals for the trend/sparkline (empty without persistence).</summary>
     IReadOnlyList<DriveDayRollup> DriveDays,
     /// <summary>Stored Self-footprint daily totals, oldest first (the cumulative figure).</summary>
-    IReadOnlyList<SelfFootprintDay> SelfFootprintDays);
+    IReadOnlyList<SelfFootprintDay> SelfFootprintDays,
+    /// <summary>Per-device wear reports from the latest SMART feed (the named-devices section).</summary>
+    IReadOnlyList<DeviceWearReport> DeviceWearReports);

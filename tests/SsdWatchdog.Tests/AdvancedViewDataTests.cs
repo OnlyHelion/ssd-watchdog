@@ -1,6 +1,7 @@
 using SsdWatchdog;
 using SsdWatchdog.Detection;
 using SsdWatchdog.Monitoring;
+using SsdWatchdog.Smart;
 using Xunit;
 
 namespace SsdWatchdog.Tests;
@@ -16,7 +17,8 @@ public class AdvancedViewDataTests
 {
     private static UiSnapshot Snapshot(
         LiveWritesSnapshot live,
-        IReadOnlyList<ProcessWriteTotal> totals) =>
+        IReadOnlyList<ProcessWriteTotal> totals,
+        IReadOnlyList<DeviceWearReport>? deviceWearReports = null) =>
         new(
             new DetectionResult(DateTimeOffset.UtcNow, [], [], []),
             true,
@@ -25,7 +27,8 @@ public class AdvancedViewDataTests
             totals,
             [],
             [],
-            []);
+            [],
+            deviceWearReports ?? []);
 
     [Fact]
     public void WriterRowPairsWithItsOwnInstanceLiveRate()
@@ -87,5 +90,127 @@ public class AdvancedViewDataTests
         var row = Assert.Single(data.Writers);
         Assert.True(row.IsWritingWhileIdle);
         Assert.True(row.BarIsIdle);
+    }
+
+    // ---------- named devices (code-review finding 7) ----------
+
+    private static DeviceWearReport Report(
+        string? drive,
+        string deviceName,
+        double? percent,
+        double? writtenTb = null,
+        double? ratedTbwTb = null,
+        long? powerOnHours = null,
+        bool smartAvailable = true) => new(
+        deviceName,
+        "Samsung SSD 990 EVO Plus 2TB",
+        SmartDeviceProtocol.Nvme,
+        drive,
+        new WearInfo(
+            SmartAvailable: smartAvailable,
+            Source: percent is null ? WearSource.None : WearSource.NvmePercentageUsed,
+            PercentOfRatedEndurance: percent,
+            WrittenTb: writtenTb,
+            RatedTbwTb: ratedTbwTb,
+            HealthPassed: true,
+            PowerOnHours: powerOnHours,
+            TemperatureC: null,
+            ReallocatedSectors: 0,
+            PendingSectors: 0,
+            UncorrectableSectors: 0,
+            SpareAvailablePercent: null,
+            ModelName: "Samsung SSD 990 EVO Plus 2TB",
+            Protocol: SmartDeviceProtocol.Nvme),
+        DateTimeOffset.UtcNow);
+
+    private static LiveWritesSnapshot NoLive => new([], false, DateTimeOffset.UtcNow);
+
+    [Fact]
+    public void NamedDevicesCoverOnlyDevicesWithoutADriveLetter()
+    {
+        // Mapped devices already have drive cards; the section exists for the
+        // devices no drive-letter card covers (recovery-only disks, letters
+        // the mapping could not resolve).
+        var data = AdvancedViewData.Build(Snapshot(
+            NoLive,
+            [],
+            [
+                Report("C:", "/dev/sda", 12),
+                Report(null, "/dev/sde", 3),
+                Report(null, @"\\.\PHYSICALDRIVE4", null),
+            ]),
+            _ => null);
+
+        Assert.Equal(["/dev/sde", @"\\.\PHYSICALDRIVE4"], data.NamedDevices.Select(d => d.DeviceName));
+    }
+
+    [Fact]
+    public void ANamedDeviceWithAnEndurancePercentageGetsTheRingPath()
+    {
+        var data = AdvancedViewData.Build(Snapshot(
+            NoLive,
+            [],
+            [Report(null, "/dev/sde", 12, writtenTb: 450, ratedTbwTb: 1200, powerOnHours: 8000)]),
+            _ => null);
+
+        var card = Assert.Single(data.NamedDevices);
+        Assert.Equal("/dev/sde", card.DeviceName);
+        Assert.Equal("Samsung SSD 990 EVO Plus 2TB", card.ModelName);
+        Assert.Equal("NVMe", card.InterfaceTag);
+        Assert.True(card.HasRing);
+        Assert.Equal("12.0", card.WearPercentText);
+        Assert.Equal(WearRingClass.Low, card.RingClass);
+        Assert.Equal("of 1200 TB TBW", card.TbwSubLabel);
+        Assert.Contains("450 / 1200 TB written", card.FactsLine);
+        Assert.Contains("health Passed", card.FactsLine);
+        Assert.Equal("/dev/sde - 12.0% of TBW rating used", card.AutomationName);
+
+        // No trend/sparkline/today-rate on NamedDeviceCardViewModel AT ALL:
+        // unmapped devices have no drive-day rows - the honest omission is the
+        // type's shape, never a fabricated series.
+    }
+
+    [Fact]
+    public void ANamedDeviceWithoutARatingShowsTheWrittenTotal()
+    {
+        var data = AdvancedViewData.Build(Snapshot(
+            NoLive,
+            [],
+            [Report(null, "/dev/sdd", null, writtenTb: 0.5)]),
+            _ => null);
+
+        var card = Assert.Single(data.NamedDevices);
+        Assert.False(card.HasRing);
+        Assert.True(card.HasWrittenTotal);
+        Assert.Equal("500 GB", card.WrittenTotalText);
+    }
+
+    [Fact]
+    public void AnUnreadableNamedDeviceSaysSo()
+    {
+        var data = AdvancedViewData.Build(Snapshot(
+            NoLive,
+            [],
+            [Report(null, "/dev/sde", null, smartAvailable: false)]),
+            _ => null);
+
+        var card = Assert.Single(data.NamedDevices);
+        Assert.Equal("SMART could not be read for this drive.", card.NoteText);
+        Assert.False(card.HasRing);
+        Assert.False(card.HasWrittenTotal);
+    }
+
+    [Fact]
+    public void ANamedDeviceWithNoFiguresShowsTheHealthLine()
+    {
+        var data = AdvancedViewData.Build(Snapshot(
+            NoLive,
+            [],
+            [Report(null, "/dev/sde", null)]),
+            _ => null);
+
+        var card = Assert.Single(data.NamedDevices);
+        Assert.Equal("No wear figures reported for this drive.", card.NoteText);
+        Assert.Equal("Health: Passed", card.FactsLine);
     }
 }
