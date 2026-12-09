@@ -60,10 +60,8 @@ public static class SimpleViewCopy
         _ => "You can open SSD Watchdog to see what is happening.",
     };
 
-    /// <summary>
-    /// Toast tag for defense-in-depth dedup (max 16 characters): stable per
-    /// incident, so a re-shown toast replaces the old one instead of stacking.
-    /// </summary>
+    /// <summary>Toast tag for defense-in-depth dedup (max 16 characters): stable per
+    /// incident, so a re-shown toast replaces the old one instead of stacking.</summary>
     public static string ToastTag(Incident incident)
     {
         // FNV-1a 64-bit over the incident id, rendered as 16 hex chars.
@@ -76,6 +74,40 @@ public static class SimpleViewCopy
 
         return hash.ToString("x16");
     }
+
+    // ---------- ticket #4: named problems, Signature toasts, exposure warnings ----------
+
+    /// <summary>
+    /// Title of a named (Signature-confirmed) problem. Wording differs for
+    /// vendor-confirmed bugs vs report-based complaints (spec: the Simple-view
+    /// wording should differ accordingly).
+    /// </summary>
+    public static string NamedProblemTitle(SignatureMatch match) =>
+        match.VendorConfirmed
+            ? $"Known {match.Software} bug"
+            : $"Reported {match.Software} problem";
+
+    /// <summary>Detail under a named problem: the one fix action (nothing else).</summary>
+    public static string NamedProblemDetail(SignatureMatch match) => match.FixAction;
+
+    /// <summary>Signature-match toast headline: names the bug (ticket #4, user story 10).</summary>
+    public static string SignatureToastHeadline(SignatureMatch match) =>
+        match.VendorConfirmed
+            ? $"Known {match.Software} bug detected."
+            : $"Reported {match.Software} problem detected.";
+
+    /// <summary>Signature-match toast body: the one fix action (user story 11).</summary>
+    public static string SignatureToastBody(SignatureMatch match) => match.FixAction;
+
+    /// <summary>
+    /// Exposure warning headline (ticket #4, user story 12): the installed
+    /// software is one of the versions with the problem. No version numbers
+    /// here - those belong inside the fix instruction only.
+    /// </summary>
+    public static string ExposureHeadline(ExposureResult exposure) =>
+        exposure.VendorConfirmed
+            ? $"Your {exposure.Software} is a version with a known problem."
+            : $"Your {exposure.Software} is a version reported to cause this problem.";
 
     private static string FormatGigabytes(double bytes)
     {

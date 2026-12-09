@@ -32,5 +32,18 @@ public sealed class MonitoringConfig
     /// competes with start-up (the write-rate sampler primes first).</summary>
     public TimeSpan SmartInitialSampleDelay { get; init; } = TimeSpan.FromSeconds(10);
 
+    /// <summary>
+    /// How often the exposure scan re-runs (ticket #4). The first run happens
+    /// at startup; version detection is slow-ish (WMI/registry), so this is a
+    /// background cadence, never on the UI thread.
+    /// </summary>
+    public TimeSpan ExposureScanInterval { get; init; } = TimeSpan.FromHours(6);
+
+    /// <summary>How often the artifact watcher re-checks known artifact locations (ticket #4).</summary>
+    public TimeSpan ArtifactCheckInterval { get; init; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>An artifact counts as active when it was written within this window (ticket #4).</summary>
+    public TimeSpan ArtifactActivityWindow { get; init; } = TimeSpan.FromSeconds(60);
+
     public static MonitoringConfig Defaults { get; } = new();
 }

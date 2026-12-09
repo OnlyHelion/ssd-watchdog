@@ -1,3 +1,5 @@
+using SsdWatchdog.Signatures;
+
 namespace SsdWatchdog.Detection;
 
 using SsdWatchdog.Smart;
@@ -6,9 +8,10 @@ using SsdWatchdog.Smart;
 /// The Detection Engine - the single confirmed test seam (spec: Testing seam).
 ///
 /// Public boundary: observations + clock in, Incidents/Alerts/DriveStatuses out.
-/// Platform adapters (write-rate sampler, idle detector, toast sink) sit behind
-/// their own interfaces in the app layer and feed this engine plain
-/// observations; engine tests fake nothing but the clock.
+/// Platform adapters (write-rate sampler, idle detector, toast sink, exposure
+/// scanner, artifact watcher) sit behind their own interfaces in the app layer
+/// and feed this engine plain observations; engine tests fake nothing but the
+/// clock (Signatures are data/fixtures, fed in as a list).
 ///
 /// v1 rules (ticket #3):
 ///   - Sustained idle write: a drive's write rate at or above the configured
@@ -19,9 +22,17 @@ using SsdWatchdog.Smart;
 ///   - Daily budget: a process accumulating more than the per-process budget
 ///     over a rolling 24 hours raises an incident for that process.
 ///
-/// Ticket #4 (Signatures/Exposure scan) extends the same seam: the observation
-/// batch and the result record are the extension points; this engine logic is
-/// not reworked.
+/// Ticket #4 (Signatures/Exposure scan) extends the same seam without
+/// reworking it:
+///   - A runaway writer (the top writer of a sustained-idle episode, or a
+///     budget-exceeded process) matched to a Signature raises a named,
+///     Signature-confirmed incident ("signature-match:&lt;process&gt;") IN
+///     PLACE OF the generic one for that episode - one notification per
+///     incident, red in the Simple view, naming the bug and its one fix
+///     action. Writers with no Signature keep the generic amber rules.
+///   - The Exposure scan matches installed versions (from the observation
+///     batch) against Signature affected ranges and reports findings in every
+///     result - the early warning, before any runaway write is observed.
 /// </summary>
 public sealed class DetectionEngine
 {
@@ -30,6 +41,7 @@ public sealed class DetectionEngine
 
     private readonly DetectionConfig _config;
     private readonly IClock _clock;
+    private readonly IReadOnlyList<Signature> _signatures;
     private readonly TbwRatingTable _tbwRatings;
 
     /// <summary>Guards the SMART wear state: fed by the hourly sampling loop,
@@ -56,15 +68,29 @@ public sealed class DetectionEngine
 
     private readonly Dictionary<string, Incident> _activeIncidents = new(StringComparer.OrdinalIgnoreCase);
 
-    public DetectionEngine(DetectionConfig config, IClock clock, TbwRatingTable? tbwRatings = null)
+    /// <summary>Incident id -> its Signature match, for Signature-confirmed incidents (persist until dismissed).</summary>
+    private readonly Dictionary<string, SignatureMatch> _activeMatches = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Signature matches in activation order (what the Simple view lists).</summary>
+    private readonly List<SignatureMatch> _activeMatchList = [];
+
+    public DetectionEngine(
+        DetectionConfig config,
+        IClock clock,
+        IReadOnlyList<Signature>? signatures = null,
+        TbwRatingTable? tbwRatings = null)
     {
         _config = config ?? throw new ArgumentNullException(nameof(config));
         _clock = clock ?? throw new ArgumentNullException(nameof(clock));
+        _signatures = signatures ?? [];
         _tbwRatings = tbwRatings ?? TbwRatingTable.FromEmbedded();
     }
 
     /// <summary>Incidents currently active (persist until dismissed).</summary>
     public IReadOnlyList<Incident> ActiveIncidents => _activeIncidents.Values.ToList();
+
+    /// <summary>Signature-confirmed matches currently active (persist until dismissed).</summary>
+    public IReadOnlyList<SignatureMatch> ActiveSignatureMatches => _activeMatchList;
 
     /// <summary>
     /// Per-device wear reports from the latest SMART feed - the Advanced view's
@@ -129,18 +155,41 @@ public sealed class DetectionEngine
         var threshold = _config.IdleWriteRateThresholdBytesPerSecond;
 
         UpdateWriterCandidates(batch, threshold);
-        var newIncidents = EvaluateSustainedIdleWrites(batch, now, threshold);
-        newIncidents.AddRange(EvaluateDailyBudgets(batch, now));
+
+        var raised = new List<Incident>();
+        var alerts = new List<AnomalyAlert>();
+        RaiseSustainedIdleWrites(batch, now, threshold, raised, alerts);
+        RaiseDailyBudgets(batch, now, raised, alerts);
+
         var statuses = BuildDriveStatuses(batch);
 
-        return new DetectionResult(now, newIncidents, newIncidents.Select(i => new AnomalyAlert(i)).ToList(), statuses);
+        return new DetectionResult(now, raised, alerts, statuses)
+        {
+            // Active matches persist until dismissed (spec: user story 18).
+            SignatureMatches = _activeMatchList.ToList(),
+            Exposures = EvaluateExposures(batch),
+        };
     }
 
     /// <summary>
     /// Dismiss an incident (spec: incidents persist until dismissed - this is
     /// the only way one ends). Returns false if no active incident has the id.
     /// </summary>
-    public bool Dismiss(string incidentId) => _activeIncidents.Remove(incidentId);
+    public bool Dismiss(string incidentId)
+    {
+        if (!_activeIncidents.Remove(incidentId))
+        {
+            return false;
+        }
+
+        if (_activeMatches.TryGetValue(incidentId, out var match))
+        {
+            _activeMatches.Remove(incidentId);
+            _activeMatchList.Remove(match);
+        }
+
+        return true;
+    }
 
     private void UpdateWriterCandidates(ObservationBatch batch, double threshold)
     {
@@ -164,9 +213,13 @@ public sealed class DetectionEngine
         }
     }
 
-    private List<Incident> EvaluateSustainedIdleWrites(ObservationBatch batch, DateTimeOffset now, double threshold)
+    private void RaiseSustainedIdleWrites(
+        ObservationBatch batch,
+        DateTimeOffset now,
+        double threshold,
+        List<Incident> raised,
+        List<AnomalyAlert> alerts)
     {
-        var raised = new List<Incident>();
         var observed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var d in batch.Drives)
@@ -194,17 +247,17 @@ public sealed class DetectionEngine
             // Sustained long enough: fire, then reset - a re-fire needs a fresh
             // sustained episode, and an active incident blocks duplicates.
             _sustaining.Remove(d.Drive);
-            var incident = RaiseIncident(
-                $"sustained-idle-write:{d.Drive}",
-                IncidentRule.SustainedIdleWrite,
+            var topWriter = PickTopWriter();
+            RaiseIncidentForEpisode(
+                topWriter,
                 d.Drive,
-                d.Drive,
-                PickTopWriter(),
-                now);
-            if (incident is not null)
-            {
-                raised.Add(incident);
-            }
+                batch,
+                now,
+                raised,
+                alerts,
+                genericId: $"sustained-idle-write:{d.Drive}",
+                genericRule: IncidentRule.SustainedIdleWrite,
+                genericSubject: d.Drive);
         }
 
         // Drives that stopped appearing in observations lose their window.
@@ -215,8 +268,6 @@ public sealed class DetectionEngine
                 _sustaining.Remove(drive);
             }
         }
-
-        return raised;
     }
 
     /// <summary>
@@ -225,9 +276,12 @@ public sealed class DetectionEngine
     /// raise an incident when the total strictly exceeds the budget. Runs
     /// regardless of idle state - the budget is an absolute allowance.
     /// </summary>
-    private List<Incident> EvaluateDailyBudgets(ObservationBatch batch, DateTimeOffset now)
+    private void RaiseDailyBudgets(
+        ObservationBatch batch,
+        DateTimeOffset now,
+        List<Incident> raised,
+        List<AnomalyAlert> alerts)
     {
-        var raised = new List<Incident>();
         var windowStart = now.AddHours(-24);
 
         foreach (var p in batch.Processes)
@@ -254,21 +308,104 @@ public sealed class DetectionEngine
 
             if (chunks.Sum(c => c.Bytes) > _config.DailyBudgetBytes)
             {
-                var incident = RaiseIncident(
-                    $"daily-budget:{p.ProcessName}",
-                    IncidentRule.DailyBudgetExceeded,
+                RaiseIncidentForEpisode(
                     p.ProcessName,
                     drive: null,
-                    topWriter: p.ProcessName,
-                    startedAt: now);
-                if (incident is not null)
-                {
-                    raised.Add(incident);
-                }
+                    batch,
+                    now,
+                    raised,
+                    alerts,
+                    genericId: $"daily-budget:{p.ProcessName}",
+                    genericRule: IncidentRule.DailyBudgetExceeded,
+                    genericSubject: p.ProcessName);
             }
         }
+    }
 
-        return raised;
+    /// <summary>
+    /// Raise the incident for one runaway episode: named (Signature-confirmed)
+    /// when the writer matches a Signature, generic otherwise. The named
+    /// incident replaces the generic one for the episode - exactly one
+    /// notification per incident, no duplicate alerts.
+    /// </summary>
+    private void RaiseIncidentForEpisode(
+        string topWriter,
+        string? drive,
+        ObservationBatch batch,
+        DateTimeOffset now,
+        List<Incident> raised,
+        List<AnomalyAlert> alerts,
+        string genericId,
+        IncidentRule genericRule,
+        string genericSubject)
+    {
+        var match = FindSignatureMatch(topWriter, drive, batch);
+        if (match is not null)
+        {
+            var incident = RaiseIncident(
+                $"signature-match:{match.Process}",
+                IncidentRule.SignatureMatch,
+                match.Process,
+                drive,
+                topWriter,
+                now);
+            if (incident is not null)
+            {
+                _activeMatches[incident.Id] = match;
+                _activeMatchList.Add(match);
+                raised.Add(incident);
+                alerts.Add(new AnomalyAlert(incident, match));
+            }
+
+            return;
+        }
+
+        var generic = RaiseIncident(genericId, genericRule, genericSubject, drive, topWriter, now);
+        if (generic is not null)
+        {
+            raised.Add(generic);
+            alerts.Add(new AnomalyAlert(generic));
+        }
+    }
+
+    /// <summary>
+    /// The first Signature (in feed order) whose watched process matches the
+    /// episode's writer - plus artifact evidence when the Signature requires
+    /// it (shared-host writers like a browser).
+    /// </summary>
+    private SignatureMatch? FindSignatureMatch(string observedProcess, string? drive, ObservationBatch batch)
+    {
+        if (observedProcess == UnknownWriter)
+        {
+            return null;
+        }
+
+        var artifactPaths = (batch.ArtifactHits ?? []).Select(h => h.Path);
+
+        foreach (var signature in _signatures)
+        {
+            if (!SignatureMatcher.MatchesRunawayWriter(signature, observedProcess, artifactPaths))
+            {
+                continue;
+            }
+
+            var canonicalProcess = signature.Processes
+                .First(p => string.Equals(
+                    SignatureMatcher.NormalizeProcessName(p),
+                    SignatureMatcher.NormalizeProcessName(observedProcess),
+                    StringComparison.OrdinalIgnoreCase));
+
+            return new SignatureMatch(
+                signature.Id,
+                $"signature-match:{canonicalProcess}",
+                signature.Software,
+                signature.Confidence == SignatureConfidence.VendorConfirmed,
+                signature.Fix.Action,
+                canonicalProcess,
+                drive);
+        }
+
+        return null;
     }
 
     private Incident? RaiseIncident(string id, IncidentRule rule, string subject, string? drive, string topWriter, DateTimeOffset startedAt)
@@ -305,9 +442,19 @@ public sealed class DetectionEngine
         foreach (var d in batch.Drives)
         {
             var affecting = _activeIncidents.Values.Where(i => string.Equals(i.Drive, d.Drive, StringComparison.OrdinalIgnoreCase)).ToList();
+
+            // Red (KnownProblem) when a Signature-confirmed incident affects
+            // the drive; amber (WritingTooMuch) for generic anomalies
+            // (ticket #4: red is reserved for signature-confirmed problems).
+            var state = affecting.Any(i => i.Rule == IncidentRule.SignatureMatch)
+                ? DriveState.KnownProblem
+                : affecting.Count > 0
+                    ? DriveState.WritingTooMuch
+                    : DriveState.Healthy;
+
             statuses.Add(new DriveStatus(
                 d.Drive,
-                affecting.Count > 0 ? DriveState.WritingTooMuch : DriveState.Healthy,
+                state,
                 d.BytesPerSecond,
                 affecting.Select(i => i.Id).ToList(),
                 WearFor(d.Drive)));
@@ -322,5 +469,67 @@ public sealed class DetectionEngine
         {
             return _wearByDrive.GetValueOrDefault(drive);
         }
+    }
+
+    /// <summary>
+    /// Exposure scan (ticket #4): match installed versions from the batch
+    /// against Signature affected ranges. Findings are reported on every tick
+    /// (the latest scan data is cached by the scanner adapter) - the early
+    /// warning exists independently of any runaway write.
+    /// </summary>
+    private List<ExposureResult> EvaluateExposures(ObservationBatch batch)
+    {
+        var installed = batch.InstalledVersions;
+        if (installed is null || installed.Count == 0)
+        {
+            return [];
+        }
+
+        var results = new List<ExposureResult>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var signature in _signatures)
+        {
+            if (signature.AffectedVersions.Count == 0 || signature.VersionNames.Count == 0)
+            {
+                continue; // report-based Signature without a confirmed range
+            }
+
+            foreach (var iv in installed)
+            {
+                if (!MatchesAnyVersionName(signature.VersionNames, iv.Software))
+                {
+                    continue;
+                }
+
+                if (!VersionMatcher.IsAffected(signature.AffectedVersions, iv.Version))
+                {
+                    continue;
+                }
+
+                // The same bug at the same version can arrive from several
+                // scanner sources (uninstall entry + device driver entry):
+                // report it once.
+                if (!seen.Add($"{signature.Id}|{iv.Version.Trim()}"))
+                {
+                    continue;
+                }
+
+                results.Add(new ExposureResult(
+                    signature.Id,
+                    signature.Software,
+                    signature.Confidence == SignatureConfidence.VendorConfirmed,
+                    iv.Software,
+                    iv.Version,
+                    signature.Fix.Action));
+            }
+        }
+
+        return results;
+    }
+
+    private static bool MatchesAnyVersionName(IReadOnlyList<string> versionNames, string software)
+    {
+        return versionNames.Any(name => software.Contains(name, StringComparison.OrdinalIgnoreCase));
     }
 }

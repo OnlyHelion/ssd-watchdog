@@ -7,6 +7,7 @@ using System.Windows.Media;
 using Hardcodet.Wpf.TaskbarNotification;
 using SsdWatchdog.Detection;
 using SsdWatchdog.Monitoring;
+using SsdWatchdog.Signatures;
 using SsdWatchdog.Smart;
 using SsdWatchdog.Startup;
 using SsdWatchdog.Updates;
@@ -112,7 +113,19 @@ public partial class App : Application
         _sampler = new WriteRateSampler();
         _idleDetector = new IdleSignalDetector(monitoringConfig);
 
-        var engine = new DetectionEngine(detectionConfig, SystemClock.Instance);
+        // Signature feed (ticket #4): curated JSON embedded in the app; it
+        // feeds the engine's matching, the exposure scan, and the artifact
+        // watcher's locations.
+        var signatureFeed = SignatureFeed.LoadBundled();
+
+        // Exposure scan + artifact watching (ticket #4): background adapters
+        // feeding the same observation batch as the write-rate sampler.
+        var versionScanner = new InstalledVersionScanner(monitoringConfig);
+        var artifactWatcher = new ArtifactWatcher(
+            signatureFeed.Signatures.SelectMany(s => s.Artifacts),
+            monitoringConfig);
+
+        var engine = new DetectionEngine(detectionConfig, SystemClock.Instance, signatureFeed.Signatures);
         var toastSink = new AnomalyToastSink(detectionConfig);
 
         _monitorLoop = new MonitorLoop(
@@ -121,7 +134,9 @@ public partial class App : Application
             engine,
             monitoringConfig,
             toastSink,
-            PublishResult);
+            PublishResult,
+            versionScanner,
+            artifactWatcher);
         _monitorLoop.Start();
 
         // SMART wear sampling (ticket #5): hourly, on its own background loop,

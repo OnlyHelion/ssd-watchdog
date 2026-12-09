@@ -23,7 +23,7 @@ public class WearSeamTests
         TbwRatingTable? ratings = null)
     {
         var clock = new FakeClock();
-        var engine = new DetectionEngine(DetectionConfig.Defaults, clock, ratings);
+        var engine = new DetectionEngine(DetectionConfig.Defaults, clock, null, ratings);
         engine.FeedSmartWear([new SmartWearObservation(drive, snapshot)]);
         var result = engine.Advance(new ObservationBatch(
             Processes: [],
