@@ -2,21 +2,55 @@
 
 Watches what writes to your SSDs and tells you, in plain language, whether something is wrong. Free, MIT-licensed, open source. Zero telemetry: every byte stays on your machine.
 
-> Status: early development (v1). This ticket wires the core detection loop: live per-drive write-rate sampling, idle-aware anomaly detection, and a plain-language toast when something is writing too much.
+> Status: early development (v1). The core detection loop is wired: live per-drive write-rate sampling, idle-aware anomaly detection, and a plain-language toast when something is writing too much. The install and update experience is already in place.
+
+## Install
+
+Grab a build from the [Releases page](https://github.com/OnlyHelion/ssd-watchdog/releases). Every release publishes:
+
+- **Installer** - `SSDWatchdog-<version>-setup.exe` (recommended). Per-user install: no admin rights needed.
+- **Portable zip** - `SSDWatchdog-<version>-win-x64-portable.zip`. Unzip anywhere and run `ssd-watchdog.exe`.
+- **Single exe** - `ssd-watchdog-<version>-win-x64.exe`. The self-contained executable; nothing else is needed.
+- **Hashes** - `SHA256SUMS.txt`, the SHA-256 hash of every file above (see [Verifying your download](#verifying-your-download)).
+
+On first run the app offers a **"start with Windows"** toggle - once. You can change it any time from the tray menu.
+
+A winget package (`OnlyHelion.SSDWatchdog`) is prepared under [manifests/](manifests/) and will be submitted to the Windows Package Manager community repository after the first release; until then, use the installer above.
 
 ## Using the app
 
 - SSD Watchdog lives in the system tray (the notification area, bottom-right).
 - **Left-click the tray icon** to open the main window.
-- **Right-click the tray icon** for the menu: *Open SSD Watchdog* or *Exit*.
+- **Right-click the tray icon** for the menu: *Open SSD Watchdog*, *Start with Windows* (checkable), *Check for updates*, *Exit*.
 - Closing the main window only hides it - the watchdog keeps watching. Use **Exit** in the tray menu to quit.
 - The window opens with the **Simple view**: one calm verdict and one row per drive ("Healthy" / "Writing too much"), updated live. The **Advanced** toggle (top-right) reveals the power-user dashboard in a later update.
 - If something writes excessively while your PC is idle - or a single program writes far more than usual in a day - SSD Watchdog tells you here and raises one notification naming the biggest writer.
+- **Check for updates** asks GitHub whether a newer version exists and shows a notice in the window when there is one. The app never updates itself - downloading a new version is always your choice, from the Releases page.
 
 ## Requirements
 
 - Windows 10 version 22H2 or later, or Windows 11 (x64).
 - Nothing else - the app is published self-contained; no .NET runtime installation is needed.
+
+## Unsigned app: SmartScreen and file hashes
+
+SSD Watchdog is free and MIT-licensed, and v1 ships **unsigned** - no paid code signing. What that means in practice:
+
+- **Microsoft Defender SmartScreen** (all supported Windows versions): the first time you run a downloaded file you may see **"Windows protected your PC"** ("Microsoft Defender SmartScreen prevented an unrecognized app from starting..."). Unsigned files start without a reputation, so this is expected. Click **More info**, then **Run anyway**. (Enterprise policies can prevent this entirely.)
+- **Windows 11 Smart App Control**: when Smart App Control is *On*, unsigned files without positive reputation are **blocked** - there is no "Run anyway" escape in that mode. If you keep Smart App Control on, either wait for the file to gain reputation or run the portable build from a location your policy allows; turning Smart App Control off (Settings > Privacy & security > Windows Security > App & browser control) is the straightforward workaround for an unsigned app like this.
+- **Verify before you run** - see below.
+
+### Verifying your download
+
+Every release publishes `SHA256SUMS.txt` (SHA-256 for each asset). Check a file before running it:
+
+```powershell
+Get-FileHash -Algorithm SHA256 .\SSDWatchdog-0.1.0-setup.exe
+```
+
+Compare the result with the matching line in `SHA256SUMS.txt` (hex, case-insensitive). If they differ, do not run the file - re-download it.
+
+Optional: files downloaded from the web carry a Mark-of-the-Web tag; right-click > **Properties** > **Unblock** removes the per-file warning for that file.
 
 ## Building from source
 
@@ -34,11 +68,21 @@ dotnet test                       # run the tests
 dotnet publish src/SsdWatchdog -c Release   # self-contained single-file publish
 ```
 
-The published executable is `src/SsdWatchdog/bin/Release/net10.0-windows/win-x64/publish/ssd-watchdog.exe`.
+The published executable is `src/SsdWatchdog/bin/Release/net10.0-windows10.0.17763/win-x64/publish/ssd-watchdog.exe`.
+
+To build the Windows installer you additionally need [Inno Setup](https://jrsoftware.org/inno-setup/downloads) (free):
+
+```powershell
+iscc /DMyAppVersion=0.1.0 installer\ssd-watchdog.iss   # -> artifacts\SSDWatchdog-0.1.0-setup.exe
+```
+
+Releases are produced by the tag-triggered workflow in [.github/workflows/release.yml](.github/workflows/release.yml): it publishes the single exe, the portable zip, the installer, and the SHA-256 sums, and enforces that the tag version matches the project version.
 
 ## Privacy
 
-SSD Watchdog has **zero telemetry** by design. The app makes no outbound network calls; everything it measures stays on your PC.
+SSD Watchdog has **zero telemetry** by design: everything it measures stays on your PC, and nothing is collected, profiled, or reported anywhere.
+
+The app's **only** outbound network call is the release check. Once at start-up (delayed, non-blocking) and when you choose **Check for updates**, it asks GitHub's public API (`api.github.com` - the project's own Releases page) whether a newer version exists. The request carries no user, device, or usage data - at most the app's own version number. If GitHub is unreachable or rate-limited, the check silently does nothing. And the app never patches itself: a newer version is only ever a notice with a link, so you stay in control.
 
 ## License
 
