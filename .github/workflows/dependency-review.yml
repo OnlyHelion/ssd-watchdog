@@ -1,0 +1,30 @@
+name: "Dependency review"
+
+# Spec: the repo-protection set includes "dependency-review on PRs that touch
+# dependencies". The action diffs dependency files between base and head, so
+# running it on every PR to main covers dependabot's NuGet/Actions bumps and
+# hand-edited csproj/workflow changes alike (a paths filter would miss
+# lockfile-only bumps); PRs without dependency changes simply report none.
+on:
+  pull_request:
+    branches: [ "main" ]
+
+permissions:
+  contents: read
+
+jobs:
+  dependency-review:
+    name: Review dependency changes
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Dependency review
+        uses: actions/dependency-review-action@v4
+        with:
+          # Moderate and above blocks the PR: for this app, a low-severity
+          # finding in a transitive package is noise, not a reason to stop a
+          # release-bound change.
+          fail-on-severity: moderate
+          comment-summary-in-pr: always
