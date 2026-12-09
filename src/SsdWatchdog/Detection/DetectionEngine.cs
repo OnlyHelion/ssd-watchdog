@@ -33,6 +33,16 @@ using SsdWatchdog.Smart;
 ///   - The Exposure scan matches installed versions (from the observation
 ///     batch) against Signature affected ranges and reports findings in every
 ///     result - the early warning, before any runaway write is observed.
+///
+/// Ticket #7 (config/allowlist/lifecycle) extends it again:
+///   - The allowlist suppresses known-normal writers (identity matching
+///     normalises PDH instance names; optional image-path verification) -
+///     see <see cref="Allowlist"/>.
+///   - The incident lifecycle is persisted through an optional
+///     <see cref="IIncidentStore"/>: episodes are recorded opened+notified
+///     (exactly one notification per incident, across restarts), re-fires
+///     while open update last-seen without re-notifying, dismissal is
+///     terminal, and <see cref="IncidentTimeline"/> exposes the history.
 /// </summary>
 public sealed class DetectionEngine
 {
@@ -43,6 +53,15 @@ public sealed class DetectionEngine
     private readonly IClock _clock;
     private readonly IReadOnlyList<Signature> _signatures;
     private readonly TbwRatingTable _tbwRatings;
+
+    /// <summary>
+    /// Incident persistence (ticket #7), optional: when present, episodes are
+    /// recorded opened+notified, re-fires touch last-seen, dismissals are
+    /// marked, and open episodes reload on startup - exactly one
+    /// notification per incident ACROSS RESTARTS. Null keeps the pure
+    /// in-process behaviour (tests without persistence).
+    /// </summary>
+    private readonly IIncidentStore? _incidentStore;
 
     /// <summary>Guards the SMART wear state: fed by the hourly sampling loop,
     /// read by the monitoring thread on every tick.</summary>
@@ -78,12 +97,83 @@ public sealed class DetectionEngine
         DetectionConfig config,
         IClock clock,
         IReadOnlyList<Signature>? signatures = null,
-        TbwRatingTable? tbwRatings = null)
+        TbwRatingTable? tbwRatings = null,
+        IIncidentStore? incidentStore = null)
     {
         _config = config ?? throw new ArgumentNullException(nameof(config));
         _clock = clock ?? throw new ArgumentNullException(nameof(clock));
         _signatures = signatures ?? [];
         _tbwRatings = tbwRatings ?? TbwRatingTable.FromEmbedded();
+        _incidentStore = incidentStore;
+        LoadPersistedIncidents();
+    }
+
+    /// <summary>
+    /// Incidents persist until dismissed (spec: user story 18): open episodes
+    /// from the store rejoin the active set on startup - they keep showing in
+    /// the view and block re-notification (exactly one notification per
+    /// incident, across restarts). Dismissed episodes stay as history only.
+    /// </summary>
+    private void LoadPersistedIncidents()
+    {
+        if (_incidentStore is null)
+        {
+            return;
+        }
+
+        foreach (var episode in _incidentStore.LoadEpisodes())
+        {
+            if (!episode.IsOpen || _activeIncidents.ContainsKey(episode.IncidentId))
+            {
+                continue;
+            }
+
+            _activeIncidents[episode.IncidentId] = new Incident(
+                episode.IncidentId,
+                episode.Rule,
+                episode.Subject,
+                episode.Drive,
+                episode.TopWriterProcess,
+                episode.OpenedUtc);
+
+            if (episode.Rule == IncidentRule.SignatureMatch)
+            {
+                RestoreSignatureMatch(episode);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Rebuilds a persisted Signature match from the feed (the episode
+    /// stores the Signature id; the plain-language strings come from the
+    /// curated feed). A Signature missing from the feed degrades gracefully:
+    /// the incident stays active, only the named-problem card is lost.
+    /// </summary>
+    private void RestoreSignatureMatch(IncidentEpisode episode)
+    {
+        if (episode.SignatureId is not { } signatureId)
+        {
+            return;
+        }
+
+        var signature = _signatures.FirstOrDefault(s =>
+            string.Equals(s.Id, signatureId, StringComparison.OrdinalIgnoreCase));
+        if (signature is null)
+        {
+            return;
+        }
+
+        var match = new SignatureMatch(
+            signature.Id,
+            episode.IncidentId,
+            signature.Software,
+            signature.Confidence == SignatureConfidence.VendorConfirmed,
+            signature.Fix.Action,
+            episode.Subject, // the canonical process name the match was raised for
+            episode.Drive);
+
+        _activeMatches[episode.IncidentId] = match;
+        _activeMatchList.Add(match);
     }
 
     /// <summary>Incidents currently active (persist until dismissed).</summary>
@@ -173,7 +263,9 @@ public sealed class DetectionEngine
 
     /// <summary>
     /// Dismiss an incident (spec: incidents persist until dismissed - this is
-    /// the only way one ends). Returns false if no active incident has the id.
+    /// the only way one ends). The store marks the open episode dismissed
+    /// (terminal, kept as history); a later re-fire opens a NEW episode and
+    /// notifies again. Returns false if no active incident has the id.
     /// </summary>
     public bool Dismiss(string incidentId)
     {
@@ -182,6 +274,8 @@ public sealed class DetectionEngine
             return false;
         }
 
+        _incidentStore?.MarkDismissed(incidentId, _clock.Now);
+
         if (_activeMatches.TryGetValue(incidentId, out var match))
         {
             _activeMatches.Remove(incidentId);
@@ -189,6 +283,40 @@ public sealed class DetectionEngine
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// The incident timeline (ticket #8's Advanced view): every persisted
+    /// episode - open and dismissed - newest first, carrying kind, severity,
+    /// process, drive, and the notified/last-seen/dismissed marks. Without a
+    /// store, the in-memory active incidents only (no history survives a
+    /// restart).
+    /// </summary>
+    public IReadOnlyList<IncidentEpisode> IncidentTimeline()
+    {
+        if (_incidentStore is not null)
+        {
+            return _incidentStore.LoadEpisodes()
+                .OrderByDescending(e => e.OpenedUtc)
+                .ThenByDescending(e => e.IncidentId, StringComparer.Ordinal)
+                .ToList();
+        }
+
+        return _activeIncidents.Values
+            .OrderByDescending(i => i.StartedAt)
+            .ThenByDescending(i => i.Id, StringComparer.Ordinal)
+            .Select(i => new IncidentEpisode(
+                i.Id,
+                i.Rule,
+                i.Subject,
+                i.Drive,
+                i.TopWriterProcess,
+                _activeMatches.TryGetValue(i.Id, out var match) ? match.SignatureId : null,
+                OpenedUtc: i.StartedAt,
+                NotifiedUtc: i.StartedAt, // notified at opening
+                LastSeenUtc: null,
+                DismissedUtc: null))
+            .ToList();
     }
 
     private void UpdateWriterCandidates(ObservationBatch batch, double threshold)
@@ -357,7 +485,8 @@ public sealed class DetectionEngine
                 match.Process,
                 drive,
                 topWriter,
-                now);
+                now,
+                signatureId: match.SignatureId);
             if (incident is not null)
             {
                 _activeMatches[incident.Id] = match;
@@ -417,15 +546,42 @@ public sealed class DetectionEngine
         return null;
     }
 
-    private Incident? RaiseIncident(string id, IncidentRule rule, string subject, string? drive, string topWriter, DateTimeOffset startedAt)
+    private Incident? RaiseIncident(
+        string id,
+        IncidentRule rule,
+        string subject,
+        string? drive,
+        string topWriter,
+        DateTimeOffset startedAt,
+        string? signatureId = null)
     {
         if (_activeIncidents.ContainsKey(id))
         {
-            return null; // already active: exactly one notification per incident
+            // Re-fire while open: update last-seen, do NOT re-notify -
+            // exactly one notification per incident (spec user story 17).
+            _incidentStore?.TouchLastSeen(id, startedAt);
+            return null;
         }
 
         var incident = new Incident(id, rule, subject, drive, topWriter, startedAt);
         _activeIncidents[id] = incident;
+
+        // Mark-then-notify: the opened+notified episode is recorded (the
+        // store persists the notified marker with the row, in the same
+        // transaction) BEFORE the caller emits the alert, so a crash between
+        // the two loses the toast rather than duplicating it.
+        _incidentStore?.RecordOpened(new IncidentEpisode(
+            id,
+            rule,
+            subject,
+            drive,
+            topWriter,
+            signatureId,
+            OpenedUtc: startedAt,
+            NotifiedUtc: startedAt,
+            LastSeenUtc: null,
+            DismissedUtc: null));
+
         return incident;
     }
 

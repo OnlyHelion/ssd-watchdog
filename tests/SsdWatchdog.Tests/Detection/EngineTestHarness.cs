@@ -25,23 +25,33 @@ internal sealed class FakeClock : IClock
 
 /// <summary>
 /// Drives the engine over scripted ticks at a fixed interval, collecting every
-/// emitted decision so tests can assert on the full stream.
+/// emitted decision so tests can assert on the full stream. An optional
+/// <see cref="IIncidentStore"/> (ticket #7) and clock let tests simulate
+/// restarts: a second engine over the SAME store and clock sees exactly what
+/// the next app launch would see.
 /// </summary>
 internal sealed class EngineHarness
 {
-    public FakeClock Clock { get; } = new();
+    public FakeClock Clock { get; }
 
     public DetectionEngine Engine { get; }
 
     public DetectionConfig Config { get; }
 
+    public IIncidentStore? IncidentStore { get; }
+
     public List<DetectionResult> Results { get; } = [];
 
-    public EngineHarness(DetectionConfig? config = null, IReadOnlyList<Signature>? signatures = null)
+    public EngineHarness(
+        DetectionConfig? config = null,
+        IReadOnlyList<Signature>? signatures = null,
+        IIncidentStore? incidentStore = null,
+        FakeClock? clock = null)
     {
         Config = config ?? DetectionConfig.Defaults;
-        Clock = new FakeClock();
-        Engine = new DetectionEngine(Config, Clock, signatures ?? []);
+        Clock = clock ?? new FakeClock();
+        IncidentStore = incidentStore;
+        Engine = new DetectionEngine(Config, Clock, signatures ?? [], incidentStore: incidentStore);
     }
 
     /// <summary>One tick: clock advances by <paramref name="step"/>, then a batch is fed.</summary>
