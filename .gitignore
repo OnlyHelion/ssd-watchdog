@@ -1,0 +1,22 @@
+# .NET / build outputs
+bin/
+obj/
+out/
+publish/
+artifacts/
+*.user
+*.suo
+
+# Visual Studio / Rider / VS Code
+.vs/
+.idea/
+*.swp
+
+# Test results
+TestResults/
+*.trx
+_coverage/
+
+# OS
+Thumbs.db
+desktop.ini
