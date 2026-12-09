@@ -1,0 +1,349 @@
+using System.Globalization;
+using SsdWatchdog.Detection;
+using SsdWatchdog.Smart;
+
+namespace SsdWatchdog.Tests;
+
+/// <summary>
+/// Copy/formatting tests for the Advanced view (ticket #8), at the copy seam -
+/// the same convention as SimpleViewCopyTests/WearCopyTests: pure module, no
+/// WPF, no I/O. The Advanced view serves power users, so technical figures
+/// (TBW, GB/day) are allowed here - the no-jargon rules stay on the Simple
+/// view's copy only.
+/// </summary>
+public class AdvancedViewCopyTests
+{
+    // ---------- wear ring classification (prototype wearClass: >=40 red, >=20 amber, else blue) ----------
+
+    [Theory]
+    [InlineData(0.0, WearRingClass.Low)]
+    [InlineData(6.0, WearRingClass.Low)]
+    [InlineData(19.9, WearRingClass.Low)]
+    [InlineData(20.0, WearRingClass.Mid)]
+    [InlineData(39.9, WearRingClass.Mid)]
+    [InlineData(40.0, WearRingClass.High)]
+    [InlineData(100.0, WearRingClass.High)]
+    public void WearRingClassUsesThePrototypesThresholds(double percent, WearRingClass expected) =>
+        Assert.Equal(expected, AdvancedViewCopy.ClassifyWearRing(percent));
+
+    [Theory]
+    [InlineData(-5.0, 0.0)]    // below zero clamps to an empty ring
+    [InlineData(250.0, 1.0)]   // NVMe percentage_used can exceed 100: ring fills, never overflows
+    [InlineData(37.5, 0.375)]
+    public void RingFillFractionClampsToZeroOne(double percent, double expected) =>
+        Assert.Equal(expected, AdvancedViewCopy.RingFillFraction(percent), precision: 10);
+
+    // ---------- wear percent figure (the prototype's ring numeral: one decimal) ----------
+
+    [Theory]
+    [InlineData(6.0, "6.0")]
+    [InlineData(12.34, "12.3")]
+    [InlineData(99.94, "99.9")]
+    [InlineData(0.0, "0.0")]
+    public void WearPercentShowsOneDecimal(double percent, string expected) =>
+        Assert.Equal(expected, AdvancedViewCopy.FormatWearPercent(percent));
+
+    // ---------- TB/day trend (A1 drive-card trend mark) ----------
+
+    [Fact]
+    public void TrendNeedsAtLeastTwoCompleteDays()
+    {
+        Assert.Equal(TrendMark.None, AdvancedViewCopy.EvaluateTrend([]));
+        Assert.Equal(TrendMark.None, AdvancedViewCopy.EvaluateTrend([1.5]));
+    }
+
+    [Theory]
+    [InlineData(1.0, 2.0, TrendMark.Accelerating)]  // latest > 1.25x the prior average
+    [InlineData(1.0, 1.24, TrendMark.Steady)]       // just below the bar
+    [InlineData(1.0, 1.25, TrendMark.Steady)]       // exactly 1.25x is NOT accelerating (strictly greater)
+    [InlineData(2.0, 1.0, TrendMark.Steady)]        // cooling off is steady, not a second mark
+    [InlineData(0.0, 0.0, TrendMark.Steady)]        // no writing at all: steady
+    [InlineData(0.0, 0.5, TrendMark.Accelerating)]  // from nothing to something: accelerating
+    public void TrendComparesTheLatestCompleteDayAgainstThePriorAverage(double priorDay, double latestDay, TrendMark expected)
+    {
+        // Two days: [prior, latest] - the latest is the most recent complete day.
+        Assert.Equal(expected, AdvancedViewCopy.EvaluateTrend([priorDay, latestDay]));
+    }
+
+    [Fact]
+    public void TrendUsesEveryPriorDayAsTheBaseline()
+    {
+        // Baseline = average of ALL days before the latest: [1,1,1] -> baseline 1.
+        Assert.Equal(TrendMark.Steady, AdvancedViewCopy.EvaluateTrend([1.0, 1.0, 1.0, 1.2]));
+        // [1,1,1] -> baseline 1, latest 1.3 -> accelerating (> 1.25x).
+        Assert.Equal(TrendMark.Accelerating, AdvancedViewCopy.EvaluateTrend([1.0, 1.0, 1.0, 1.3]));
+    }
+
+    [Theory]
+    [InlineData(TrendMark.Accelerating, "▲ accelerating")]
+    [InlineData(TrendMark.Steady, "— steady")]
+    [InlineData(TrendMark.None, "")]
+    public void TrendTextFollowsThePrototypeVocabulary(TrendMark mark, string expected) =>
+        Assert.Equal(expected, AdvancedViewCopy.TrendText(mark));
+
+    // ---------- sparkline geometry (A1 drive-card 7-day spark; prototype spark()) ----------
+
+    [Fact]
+    public void SparklineNeedsAtLeastTwoPoints()
+    {
+        Assert.Empty(AdvancedViewCopy.SparklinePoints([], 70, 20));
+        Assert.Empty(AdvancedViewCopy.SparklinePoints([3.0], 70, 20));
+    }
+
+    [Fact]
+    public void SparklineMapsValuesIntoTheBoxMinMaxNormalised()
+    {
+        // Prototype mapping: x = i/(n-1)*w, y = h-2 - ((v-min)/(max-min))*(h-4).
+        var points = AdvancedViewCopy.SparklinePoints([0.0, 0.5, 1.0], 70, 20);
+
+        Assert.Equal(3, points.Count);
+        Assert.Equal((0.0, 18.0), points[0]);   // min -> bottom (y = h-2)
+        Assert.Equal((35.0, 10.0), points[1]);  // mid -> middle
+        Assert.Equal((70.0, 2.0), points[2]);   // max -> top (y = h-2-(h-4) = 2)
+    }
+
+    [Fact]
+    public void SparklineFlatSeriesSitsAtTheBottom()
+    {
+        // The prototype's (max-min)||1 guard: a flat series does not divide by zero.
+        var points = AdvancedViewCopy.SparklinePoints([2.0, 2.0, 2.0], 64, 18);
+
+        Assert.All(points, p => Assert.Equal(16.0, p.Y)); // h-2 = 16
+        Assert.Equal(64.0, points[^1].X);
+    }
+
+    // ---------- drive-card figures (TBW path, HDD fallback, facts) ----------
+
+    [Theory]
+    [InlineData(352.7, "352.7 TB")]
+    [InlineData(1.0, "1.0 TB")]
+    [InlineData(0.35, "350 GB")]
+    public void WrittenTotalSwitchesToGbBelowOneTb(double tb, string expected) =>
+        Assert.Equal(expected, AdvancedViewCopy.FormatTbTotal(tb));
+
+    [Theory]
+    [InlineData(600.0, "of 600 TB TBW")]
+    [InlineData(1.5, "of 1.5 TB TBW")]
+    public void TbwSubLabelNamesTheRating(double tbw, string expected) =>
+        Assert.Equal(expected, AdvancedViewCopy.TbwSubLabel(tbw));
+
+    [Fact]
+    public void TbwFactsLineJoinsWrittenPowerOnAndHealth()
+    {
+        var wear = SmartFixtures.Wear(percent: 6.0, writtenTb: 35.2, ratedTbwTb: 600, powerOnHours: 12345, healthPassed: true);
+
+        Assert.Equal("35.2 / 600 TB written · 12,345 h power-on · health Passed", AdvancedViewCopy.TbwFactsLine(wear));
+    }
+
+    [Fact]
+    public void TbwFactsLineFallsBackToThePercentageAndHonestHealth()
+    {
+        // No written total, no rating: the percentage carries the figure; unknown health says so.
+        var wear = SmartFixtures.Wear(percent: 12.3, writtenTb: null, ratedTbwTb: null, powerOnHours: null, healthPassed: null);
+
+        Assert.Equal("12.3% of rated endurance used · health unknown", AdvancedViewCopy.TbwFactsLine(wear));
+    }
+
+    [Theory]
+    [InlineData(true, "Health: Passed")]
+    [InlineData(false, "Health: Failed")]
+    [InlineData(null, "Health: unknown")]
+    public void HddFallbackFactsLineShowsTheHealthVerdict(bool? healthPassed, string expected)
+    {
+        var wear = SmartFixtures.Wear(percent: null, writtenTb: 12.0, ratedTbwTb: null, powerOnHours: null, healthPassed: healthPassed);
+
+        Assert.Equal(expected, AdvancedViewCopy.HddFactsLine(wear));
+    }
+
+    // ---------- leaderboard figures ----------
+
+    [Theory]
+    [InlineData(12_345_678_901.0, "12.3")]
+    [InlineData(500_000_000.0, "0.5")]
+    [InlineData(0.0, "0.0")]
+    public void GbPerDayValueIsOneDecimal(double bytes, string expected) =>
+        Assert.Equal(expected, AdvancedViewCopy.FormatGbPerDayValue(bytes));
+
+    [Theory]
+    [InlineData(4_100_000.0, "4.1")]
+    [InlineData(800_000.0, "0.8")]
+    [InlineData(0.0, "0.0")]
+    public void MbPerSecondValueIsOneDecimal(double bytesPerSecond, string expected) =>
+        Assert.Equal(expected, AdvancedViewCopy.FormatMbPerSecondValue(bytesPerSecond));
+
+    [Theory]
+    [InlineData(12.0, 24.0, 0.5)]
+    [InlineData(30.0, 10.0, 1.0)]  // clamped: the bar never overflows its track
+    [InlineData(5.0, 0.0, 0.0)]    // no writers yet: empty bar, no divide by zero
+    public void BarFractionScalesAgainstTheTopWriter(double gbPerDay, double maxGbPerDay, double expected) =>
+        Assert.Equal(expected, AdvancedViewCopy.BarFraction(gbPerDay, maxGbPerDay), precision: 10);
+
+    // ---------- incident timeline vocabulary ----------
+
+    [Theory]
+    [InlineData(IncidentRule.SignatureMatch, "Signature")]
+    [InlineData(IncidentRule.SustainedIdleWrite, "Anomaly")]
+    [InlineData(IncidentRule.DailyBudgetExceeded, "Anomaly")]
+    public void IncidentKindChipUsesThePrototypeVocabulary(IncidentRule rule, string expected) =>
+        Assert.Equal(expected, AdvancedViewCopy.IncidentKindText(rule));
+
+    [Theory]
+    [InlineData(IncidentSeverity.KnownProblem, true, "Active")]    // open + red: Active
+    [InlineData(IncidentSeverity.Attention, true, "Watch")]        // open + amber: Watch
+    [InlineData(IncidentSeverity.KnownProblem, false, "Resolved")] // dismissed: Resolved (green)
+    [InlineData(IncidentSeverity.Attention, false, "Resolved")]
+    public void IncidentSeverityWordTracksTheLifecycle(IncidentSeverity severity, bool isOpen, string expected) =>
+        Assert.Equal(expected, AdvancedViewCopy.IncidentSeverityWord(severity, isOpen));
+
+    [Fact]
+    public void IncidentTitlesNameTheSubjectPerRule()
+    {
+        var sustained = SmartFixtures.Episode(IncidentRule.SustainedIdleWrite, subject: "C:", drive: "C:", topWriter: "NVDisplay.Container");
+        Assert.Equal("Sustained idle writes on C:", AdvancedViewCopy.IncidentTitle(sustained, softwareNote: null));
+
+        var noDrive = SmartFixtures.Episode(IncidentRule.SustainedIdleWrite, subject: "C:", drive: null, topWriter: "Unknown");
+        Assert.Equal("Sustained idle writes on an unknown drive", AdvancedViewCopy.IncidentTitle(noDrive, softwareNote: null));
+
+        var budget = SmartFixtures.Episode(IncidentRule.DailyBudgetExceeded, subject: "chrome", drive: null, topWriter: "chrome");
+        Assert.Equal("chrome exceeded its daily write budget", AdvancedViewCopy.IncidentTitle(budget, softwareNote: null));
+
+        var signature = SmartFixtures.Episode(IncidentRule.SignatureMatch, subject: "NVDisplay.Container", drive: "C:", topWriter: "NVDisplay.Container");
+        Assert.Equal(
+            "NVDisplay.Container - known NVIDIA graphics driver bug",
+            AdvancedViewCopy.IncidentTitle(signature, softwareNote: "known NVIDIA graphics driver bug"));
+        Assert.Equal(
+            "NVDisplay.Container - signature match",
+            AdvancedViewCopy.IncidentTitle(signature, softwareNote: null));
+    }
+
+    [Fact]
+    public void IncidentBodyNamesTheBiggestWriterAndDrive()
+    {
+        var sustained = SmartFixtures.Episode(IncidentRule.SustainedIdleWrite, subject: "C:", drive: "C:", topWriter: "NVDisplay.Container");
+        Assert.Equal("Biggest writer: NVDisplay.Container · on drive C:", AdvancedViewCopy.IncidentBody(sustained));
+
+        var unknown = SmartFixtures.Episode(IncidentRule.SustainedIdleWrite, subject: "C:", drive: null, topWriter: DetectionEngine.UnknownWriter);
+        Assert.Equal("Biggest writer: unknown", AdvancedViewCopy.IncidentBody(unknown));
+
+        var budget = SmartFixtures.Episode(IncidentRule.DailyBudgetExceeded, subject: "chrome", drive: null, topWriter: "chrome");
+        Assert.Equal("Rolling 24-hour total crossed the per-process budget.", AdvancedViewCopy.IncidentBody(budget));
+    }
+
+    [Fact]
+    public void LifecycleLineShowsOpenedLastSeenAndDismissedMarks()
+    {
+        static string Fmt(DateTimeOffset t) => t.ToString("HH:mm", CultureInfo.InvariantCulture);
+
+        var opened = new DateTimeOffset(2026, 12, 9, 14, 32, 0, TimeSpan.Zero);
+        var seen = opened.AddMinutes(6);
+        var dismissed = opened.AddMinutes(20);
+
+        var openOnly = SmartFixtures.Episode(IncidentRule.SustainedIdleWrite, subject: "C:", drive: "C:", topWriter: "x",
+            openedUtc: opened, notifiedUtc: opened, lastSeenUtc: null, dismissedUtc: null);
+        Assert.Equal("Opened 14:32", AdvancedViewCopy.IncidentLifecycleLine(openOnly, Fmt));
+
+        var reFired = openOnly with { LastSeenUtc = seen };
+        Assert.Equal("Opened 14:32 · last seen 14:38", AdvancedViewCopy.IncidentLifecycleLine(reFired, Fmt));
+
+        var dismissedEpisode = reFired with { DismissedUtc = dismissed };
+        Assert.Equal("Opened 14:32 · last seen 14:38 · dismissed 14:52", AdvancedViewCopy.IncidentLifecycleLine(dismissedEpisode, Fmt));
+
+        var dismissedWithoutReFire = openOnly with { DismissedUtc = dismissed };
+        Assert.Equal("Opened 14:32 · dismissed 14:52", AdvancedViewCopy.IncidentLifecycleLine(dismissedWithoutReFire, Fmt));
+    }
+
+    [Fact]
+    public void TimelineTimesAreRenderedInLocalTime()
+    {
+        var utc = new DateTimeOffset(2026, 12, 9, 14, 32, 0, TimeSpan.Zero);
+
+        // The documented behaviour: UTC in, local time out, "MMM d, HH:mm".
+        Assert.Equal(utc.ToLocalTime().ToString("MMM d, HH:mm", CultureInfo.InvariantCulture), AdvancedViewCopy.FormatTimelineTime(utc));
+    }
+
+    // ---------- exposure panel ----------
+
+    [Theory]
+    [InlineData(true, "AFFECTED")]   // vendor-confirmed: red
+    [InlineData(false, "WATCH")]     // report-based: amber
+    public void ExposureStateWordSplitsConfirmedFromReported(bool vendorConfirmed, string expected) =>
+        Assert.Equal(expected, AdvancedViewCopy.ExposureStateWord(vendorConfirmed));
+
+    // ---------- Self-footprint panel ----------
+
+    [Theory]
+    [InlineData(5_200_000_000.0, "5.2", "GB/day")]
+    [InlineData(5_200_000.0, "5.2", "MB/day")]
+    [InlineData(500_000.0, "0.5", "MB/day")]
+    [InlineData(0.0, "0.0", "MB/day")]
+    public void FootprintTodaySwitchesUnitsHonestly(double bytes, string value, string unit)
+    {
+        Assert.Equal(value, AdvancedViewCopy.FootprintTodayValue(bytes));
+        Assert.Equal(unit, AdvancedViewCopy.FootprintTodayUnit(bytes));
+    }
+
+    [Theory]
+    [InlineData(46_000_000_000.0, 38, "46.0", "GB / 38 days")]
+    [InlineData(46_000_000_000.0, 1, "46.0", "GB / 1 day")]   // singular
+    [InlineData(520_000_000.0, 3, "520.0", "MB / 3 days")]
+    public void FootprintTotalCarriesTheDayCount(double totalBytes, int days, string value, string unit)
+    {
+        Assert.Equal(value, AdvancedViewCopy.FootprintTotalValue(totalBytes));
+        Assert.Equal(unit, AdvancedViewCopy.FootprintTotalUnit(totalBytes, days));
+    }
+
+    [Fact]
+    public void SelfFootprintNoteIsTheDogfoodingClaim() =>
+        Assert.Equal("Measured with the same counters SSD Watchdog watches.", AdvancedViewCopy.SelfFootprintNote);
+}
+
+/// <summary>
+/// Fixtures for the Advanced-view copy tests: engine-seam records built the
+/// same way the app builds them (plain data, no engine internals).
+/// </summary>
+internal static class SmartFixtures
+{
+    public static WearInfo Wear(
+        double? percent,
+        double? writtenTb,
+        double? ratedTbwTb,
+        long? powerOnHours,
+        bool? healthPassed) => new(
+        SmartAvailable: true,
+        Source: percent is null ? WearSource.None : WearSource.CuratedEndurance,
+        PercentOfRatedEndurance: percent,
+        WrittenTb: writtenTb,
+        RatedTbwTb: ratedTbwTb,
+        HealthPassed: healthPassed,
+        PowerOnHours: powerOnHours,
+        TemperatureC: null,
+        ReallocatedSectors: 0,
+        PendingSectors: 0,
+        UncorrectableSectors: 0,
+        SpareAvailablePercent: null,
+        ModelName: "TestModel");
+
+    public static IncidentEpisode Episode(
+        IncidentRule rule,
+        string subject,
+        string? drive,
+        string topWriter,
+        DateTimeOffset? openedUtc = null,
+        DateTimeOffset? notifiedUtc = null,
+        DateTimeOffset? lastSeenUtc = null,
+        DateTimeOffset? dismissedUtc = null)
+    {
+        var opened = openedUtc ?? new DateTimeOffset(2026, 12, 9, 14, 32, 0, TimeSpan.Zero);
+        return new IncidentEpisode(
+            $"test:{subject}",
+            rule,
+            subject,
+            drive,
+            topWriter,
+            SignatureId: null,
+            OpenedUtc: opened,
+            NotifiedUtc: notifiedUtc ?? opened,
+            LastSeenUtc: lastSeenUtc,
+            DismissedUtc: dismissedUtc);
+    }
+}
