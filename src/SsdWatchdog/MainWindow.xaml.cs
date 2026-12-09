@@ -42,6 +42,6 @@ public partial class MainWindow : Window
         bool showAdvanced = SimplePanel.Visibility == Visibility.Visible;
         SimplePanel.Visibility = showAdvanced ? Visibility.Collapsed : Visibility.Visible;
         AdvancedPanel.Visibility = showAdvanced ? Visibility.Visible : Visibility.Collapsed;
-        AdvancedToggleButton.Content = showAdvanced ? "Advanced" : "Simple";
+        AdvancedToggleButton.Content = showAdvanced ? "Simple" : "Advanced";
     }
 }
