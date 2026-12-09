@@ -50,22 +50,22 @@ public static class SimpleViewCopy
         : $"{count} allowlisted writers are writing - no action taken.";
 
     /// <summary>First toast line: what is happening, in plain language.</summary>
-    public static string ToastHeadline(Incident incident) => incident.Rule switch
+    public static string ToastHeadline(Incident incident) => incident.Kind switch
     {
-        IncidentRule.SustainedIdleWrite => incident.Drive is null
+        IncidentKind.SustainedIdleWrite => incident.Drive is null
             ? "Something is writing a lot while your PC was idle."
             : $"Something is writing a lot to your {incident.Drive} drive.",
-        IncidentRule.DailyBudgetExceeded => $"{incident.Subject} has written more than its usual amount today.",
+        IncidentKind.DailyBudgetExceeded => $"{incident.Subject} has written more than its usual amount today.",
         _ => "Something unusual is writing to your drives.",
     };
 
     /// <summary>Second toast line: who is behind it (or an honest "don't know").</summary>
-    public static string ToastBody(Incident incident, double dailyBudgetBytes) => incident.Rule switch
+    public static string ToastBody(Incident incident, double dailyBudgetBytes) => incident.Kind switch
     {
-        IncidentRule.SustainedIdleWrite => incident.TopWriterProcess == DetectionEngine.UnknownWriter
+        IncidentKind.SustainedIdleWrite => incident.TopWriterProcess == DetectionEngine.UnknownWriter
             ? "We couldn't pin down which program it was."
             : $"The biggest writer was {incident.TopWriterProcess}.",
-        IncidentRule.DailyBudgetExceeded => $"It used more than {FormatGigabytes(dailyBudgetBytes)} in a single day.",
+        IncidentKind.DailyBudgetExceeded => $"It used more than {FormatGigabytes(dailyBudgetBytes)} in a single day.",
         _ => "You can open SSD Watchdog to see what is happening.",
     };
 

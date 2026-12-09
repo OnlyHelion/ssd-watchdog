@@ -32,8 +32,12 @@ public sealed record DriveStatus(
     IReadOnlyList<string> ActiveIncidentIds,
     WearInfo? Wear = null);
 
-/// <summary>Why an incident was raised.</summary>
-public enum IncidentRule
+/// <summary>
+/// Why an incident was raised - the incident's cause-kind. (Named "kind", not
+/// "rule": a Signature is a curated record, and GLOSSARY reserves "rule" away
+/// from that vocabulary - the incident's cause is a different concept.)
+/// </summary>
+public enum IncidentKind
 {
     /// <summary>Idle write rate at or above the threshold, sustained for the configured duration.</summary>
     SustainedIdleWrite,
@@ -54,7 +58,7 @@ public enum IncidentRule
 /// </summary>
 public sealed record Incident(
     string Id,
-    IncidentRule Rule,
+    IncidentKind Kind,
 
     /// <summary>What the incident is about: a drive (e.g. "C:") or a process name.</summary>
     string Subject,

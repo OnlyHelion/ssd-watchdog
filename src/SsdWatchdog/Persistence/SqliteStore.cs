@@ -343,7 +343,7 @@ public sealed class SqliteStore : IRollupStore, IIncidentStore, IDisposable
                 using var command = _connection.CreateCommand();
                 command.CommandText =
                     """
-                    SELECT id, opened_utc, rule, subject, drive_key, process_name, signature_id,
+                    SELECT id, opened_utc, kind, subject, drive_key, process_name, signature_id,
                            notified_utc, last_seen_utc, dismissed_utc
                     FROM incidents
                     """;
@@ -352,18 +352,18 @@ public sealed class SqliteStore : IRollupStore, IIncidentStore, IDisposable
                 using var reader = command.ExecuteReader();
                 while (reader.Read())
                 {
-                    var ruleText = reader.GetString(2);
-                    if (!Enum.TryParse<IncidentRule>(ruleText, out var rule))
+                    var kindText = reader.GetString(2);
+                    if (!Enum.TryParse<IncidentKind>(kindText, out var kind))
                     {
-                        // Corrupt/unrecognised rule text: skip the row rather
+                        // Corrupt/unrecognised kind text: skip the row rather
                         // than guess (history degrades, the app does not).
-                        Debug.WriteLine($"[ssd-watchdog] incident row skipped (unknown rule '{ruleText}').");
+                        Debug.WriteLine($"[ssd-watchdog] incident row skipped (unknown kind '{kindText}').");
                         continue;
                     }
 
                     episodes.Add(new IncidentEpisode(
                         reader.GetString(0),
-                        rule,
+                        kind,
                         reader.GetString(3),
                         NullableString(reader, 4),
                         reader.GetString(5), // process_name: NOT NULL by schema (the engine always names a writer)
@@ -397,15 +397,15 @@ public sealed class SqliteStore : IRollupStore, IIncidentStore, IDisposable
                 command.CommandText =
                     """
                     INSERT OR REPLACE INTO incidents
-                        (id, opened_utc, rule, subject, drive_key, process_name, signature_id,
+                        (id, opened_utc, kind, subject, drive_key, process_name, signature_id,
                          notified_utc, last_seen_utc, dismissed_utc)
-                    VALUES ($id, $opened, $rule, $subject, $drive, $process, $signature,
+                    VALUES ($id, $opened, $kind, $subject, $drive, $process, $signature,
                             $notified, $lastSeen, $dismissed)
                     """;
 
                 command.Parameters.AddWithValue("$id", episode.IncidentId);
                 command.Parameters.AddWithValue("$opened", episode.OpenedUtc.ToUnixTimeSeconds());
-                command.Parameters.AddWithValue("$rule", episode.Rule.ToString());
+                command.Parameters.AddWithValue("$kind", episode.Kind.ToString());
                 command.Parameters.AddWithValue("$subject", episode.Subject);
                 command.Parameters.AddWithValue("$drive", (object?)episode.Drive ?? DBNull.Value);
                 command.Parameters.AddWithValue("$process", episode.TopWriterProcess);
@@ -550,13 +550,19 @@ public sealed class SqliteStore : IRollupStore, IIncidentStore, IDisposable
     /// The incidents table: episode identity (id, opened_utc) - every episode
     /// of a deterministic incident key is its own row, so the timeline keeps
     /// full history after dismissal - plus the lifecycle columns ticket #7's
-    /// IIncidentStore needs. A pre-release dev database carrying ticket #6's
-    /// first-sketch shape (id-only primary key, JSON payload column) is
-    /// dropped and recreated: nothing user-visible ever landed in it yet.
+    /// IIncidentStore needs. A pre-release dev database carrying an older
+    /// shape - ticket #6's first sketch (id-only primary key, JSON payload
+    /// column) or the pre-rename "rule" column - is dropped and recreated
+    /// (detected by the missing "kind" column): pre-release, and nothing
+    /// user-visible ever landed in it yet. The rollup tables are untouched.
     /// </summary>
     private void EnsureIncidentsSchema()
     {
-        if (TableExists("incidents") && !HasColumn("incidents", "rule"))
+        // Drop + recreate any pre-release shape: anything without the current
+        // "kind" column (the oldest first-sketch shape, or the pre-rename
+        // "rule" column). The dev machine's verification-run incident rows go
+        // with it - accepted pre-release loss, documented in the work log.
+        if (TableExists("incidents") && !HasColumn("incidents", "kind"))
         {
             Debug.WriteLine("[ssd-watchdog] migrating the pre-release incidents table shape (drop + recreate).");
             Execute("DROP TABLE incidents");
@@ -567,7 +573,7 @@ public sealed class SqliteStore : IRollupStore, IIncidentStore, IDisposable
             CREATE TABLE IF NOT EXISTS incidents (
               id TEXT NOT NULL,
               opened_utc INTEGER NOT NULL,
-              rule TEXT NOT NULL,
+              kind TEXT NOT NULL,
               subject TEXT NOT NULL,
               drive_key TEXT,
               process_name TEXT NOT NULL,

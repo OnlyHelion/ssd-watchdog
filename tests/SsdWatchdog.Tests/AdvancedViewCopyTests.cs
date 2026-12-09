@@ -192,11 +192,11 @@ public class AdvancedViewCopyTests
     // ---------- incident timeline vocabulary ----------
 
     [Theory]
-    [InlineData(IncidentRule.SignatureMatch, "Signature")]
-    [InlineData(IncidentRule.SustainedIdleWrite, "Anomaly")]
-    [InlineData(IncidentRule.DailyBudgetExceeded, "Anomaly")]
-    public void IncidentKindChipUsesThePrototypeVocabulary(IncidentRule rule, string expected) =>
-        Assert.Equal(expected, AdvancedViewCopy.IncidentKindText(rule));
+    [InlineData(IncidentKind.SignatureMatch, "Signature")]
+    [InlineData(IncidentKind.SustainedIdleWrite, "Anomaly")]
+    [InlineData(IncidentKind.DailyBudgetExceeded, "Anomaly")]
+    public void IncidentKindChipUsesThePrototypeVocabulary(IncidentKind kind, string expected) =>
+        Assert.Equal(expected, AdvancedViewCopy.IncidentKindText(kind));
 
     [Theory]
     [InlineData(IncidentSeverity.KnownProblem, true, "Active")]    // open + red: Active
@@ -207,18 +207,18 @@ public class AdvancedViewCopyTests
         Assert.Equal(expected, AdvancedViewCopy.IncidentSeverityWord(severity, isOpen));
 
     [Fact]
-    public void IncidentTitlesNameTheSubjectPerRule()
+    public void IncidentTitlesNameTheSubjectPerKind()
     {
-        var sustained = SmartFixtures.Episode(IncidentRule.SustainedIdleWrite, subject: "C:", drive: "C:", topWriter: "NVDisplay.Container");
+        var sustained = SmartFixtures.Episode(IncidentKind.SustainedIdleWrite, subject: "C:", drive: "C:", topWriter: "NVDisplay.Container");
         Assert.Equal("Sustained idle writes on C:", AdvancedViewCopy.IncidentTitle(sustained, softwareNote: null));
 
-        var noDrive = SmartFixtures.Episode(IncidentRule.SustainedIdleWrite, subject: "C:", drive: null, topWriter: "Unknown");
+        var noDrive = SmartFixtures.Episode(IncidentKind.SustainedIdleWrite, subject: "C:", drive: null, topWriter: "Unknown");
         Assert.Equal("Sustained idle writes on an unknown drive", AdvancedViewCopy.IncidentTitle(noDrive, softwareNote: null));
 
-        var budget = SmartFixtures.Episode(IncidentRule.DailyBudgetExceeded, subject: "chrome", drive: null, topWriter: "chrome");
+        var budget = SmartFixtures.Episode(IncidentKind.DailyBudgetExceeded, subject: "chrome", drive: null, topWriter: "chrome");
         Assert.Equal("chrome exceeded its daily write budget", AdvancedViewCopy.IncidentTitle(budget, softwareNote: null));
 
-        var signature = SmartFixtures.Episode(IncidentRule.SignatureMatch, subject: "NVDisplay.Container", drive: "C:", topWriter: "NVDisplay.Container");
+        var signature = SmartFixtures.Episode(IncidentKind.SignatureMatch, subject: "NVDisplay.Container", drive: "C:", topWriter: "NVDisplay.Container");
         Assert.Equal(
             "NVDisplay.Container - known NVIDIA graphics driver bug",
             AdvancedViewCopy.IncidentTitle(signature, softwareNote: "known NVIDIA graphics driver bug"));
@@ -230,13 +230,13 @@ public class AdvancedViewCopyTests
     [Fact]
     public void IncidentBodyNamesTheBiggestWriterAndDrive()
     {
-        var sustained = SmartFixtures.Episode(IncidentRule.SustainedIdleWrite, subject: "C:", drive: "C:", topWriter: "NVDisplay.Container");
+        var sustained = SmartFixtures.Episode(IncidentKind.SustainedIdleWrite, subject: "C:", drive: "C:", topWriter: "NVDisplay.Container");
         Assert.Equal("Biggest writer: NVDisplay.Container · on drive C:", AdvancedViewCopy.IncidentBody(sustained));
 
-        var unknown = SmartFixtures.Episode(IncidentRule.SustainedIdleWrite, subject: "C:", drive: null, topWriter: DetectionEngine.UnknownWriter);
+        var unknown = SmartFixtures.Episode(IncidentKind.SustainedIdleWrite, subject: "C:", drive: null, topWriter: DetectionEngine.UnknownWriter);
         Assert.Equal("Biggest writer: unknown", AdvancedViewCopy.IncidentBody(unknown));
 
-        var budget = SmartFixtures.Episode(IncidentRule.DailyBudgetExceeded, subject: "chrome", drive: null, topWriter: "chrome");
+        var budget = SmartFixtures.Episode(IncidentKind.DailyBudgetExceeded, subject: "chrome", drive: null, topWriter: "chrome");
         Assert.Equal("Rolling 24-hour total crossed the per-process budget.", AdvancedViewCopy.IncidentBody(budget));
     }
 
@@ -249,7 +249,7 @@ public class AdvancedViewCopyTests
         var seen = opened.AddMinutes(6);
         var dismissed = opened.AddMinutes(20);
 
-        var openOnly = SmartFixtures.Episode(IncidentRule.SustainedIdleWrite, subject: "C:", drive: "C:", topWriter: "x",
+        var openOnly = SmartFixtures.Episode(IncidentKind.SustainedIdleWrite, subject: "C:", drive: "C:", topWriter: "x",
             openedUtc: opened, notifiedUtc: opened, lastSeenUtc: null, dismissedUtc: null);
         Assert.Equal("Opened 14:32", AdvancedViewCopy.IncidentLifecycleLine(openOnly, Fmt));
 
@@ -335,7 +335,7 @@ internal static class SmartFixtures
         ModelName: "TestModel");
 
     public static IncidentEpisode Episode(
-        IncidentRule rule,
+        IncidentKind kind,
         string subject,
         string? drive,
         string topWriter,
@@ -347,7 +347,7 @@ internal static class SmartFixtures
         var opened = openedUtc ?? new DateTimeOffset(2026, 12, 9, 14, 32, 0, TimeSpan.Zero);
         return new IncidentEpisode(
             $"test:{subject}",
-            rule,
+            kind,
             subject,
             drive,
             topWriter,

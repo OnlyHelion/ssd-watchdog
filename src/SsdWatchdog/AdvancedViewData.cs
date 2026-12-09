@@ -102,8 +102,8 @@ public sealed class AdvancedViewData
                 MetaPrefix = episode.Drive is { } drive
                     ? $"{AdvancedViewCopy.FormatTimelineTime(episode.OpenedUtc)} · drive {drive}"
                     : AdvancedViewCopy.FormatTimelineTime(episode.OpenedUtc),
-                KindText = AdvancedViewCopy.IncidentKindText(episode.Rule),
-                KindIsSignature = episode.Rule == IncidentRule.SignatureMatch,
+                KindText = AdvancedViewCopy.IncidentKindText(episode.Kind),
+                KindIsSignature = episode.Kind == IncidentKind.SignatureMatch,
                 SeverityWord = AdvancedViewCopy.IncidentSeverityWord(episode.Severity, episode.IsOpen),
                 SeverityBrushKey = SeverityBrushKey(episode),
                 DotBrushKey = SeverityBrushKey(episode),
@@ -288,7 +288,7 @@ public sealed class AdvancedViewData
         var anomalyWriters = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var episode in snapshot.Timeline)
         {
-            if (episode.IsOpen && episode.Rule != IncidentRule.SignatureMatch)
+            if (episode.IsOpen && episode.Kind != IncidentKind.SignatureMatch)
             {
                 anomalyWriters.Add(Normalize(episode.TopWriterProcess));
             }

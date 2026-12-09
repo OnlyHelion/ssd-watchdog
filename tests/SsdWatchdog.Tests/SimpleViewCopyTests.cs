@@ -11,7 +11,7 @@ public class SimpleViewCopyTests
 {
     private static Incident DriveIncident(string topWriter = "chrome.exe") => new(
         Id: "sustained-idle-write:C:",
-        Rule: IncidentRule.SustainedIdleWrite,
+        Kind: IncidentKind.SustainedIdleWrite,
         Subject: "C:",
         Drive: "C:",
         TopWriterProcess: topWriter,
@@ -19,7 +19,7 @@ public class SimpleViewCopyTests
 
     private static Incident BudgetIncident(string process = "backup.exe") => new(
         Id: "daily-budget:backup.exe",
-        Rule: IncidentRule.DailyBudgetExceeded,
+        Kind: IncidentKind.DailyBudgetExceeded,
         Subject: process,
         Drive: null,
         TopWriterProcess: process,
