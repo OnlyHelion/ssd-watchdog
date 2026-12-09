@@ -163,6 +163,24 @@ public class SimpleViewCopyTests
             SimpleViewCopy.SelfFootprintLine(0));
     }
 
+    // ---------- signature note (code-review finding 10) ----------
+
+    [Fact]
+    public void SignatureNoteDiffersByConfidence()
+    {
+        // The timeline's plain-language note per Signature: vendor-confirmed =
+        // "known ... bug", report-based = "reported ... problem" - the same
+        // wording distinction as the named-problem card, lowercase for the
+        // timeline's "<subject> - <note>" title. The templates live in the
+        // copy seam, not the composition root.
+        Assert.Equal(
+            "known NVIDIA graphics driver bug",
+            SimpleViewCopy.SignatureNote(vendorConfirmed: true, "NVIDIA graphics driver"));
+        Assert.Equal(
+            "reported AMD graphics software problem",
+            SimpleViewCopy.SignatureNote(vendorConfirmed: false, "AMD graphics software"));
+    }
+
     // ---------- tray quick status (code-review finding 6) ----------
 
     [Theory]
@@ -237,6 +255,10 @@ public class SimpleViewCopyTests
             SimpleViewCopy.TrayTooltip(SimpleViewCopy.TrayStatus.EarlyWarning, []),
             SimpleViewCopy.TrayTooltip(SimpleViewCopy.TrayStatus.WritingTooMuch, ["C:", "D:"]),
             SimpleViewCopy.TrayTooltip(SimpleViewCopy.TrayStatus.KnownProblem, ["C:"]),
+            // DELIBERATE UPDATE (code-review finding 10): the signature note
+            // templates join the sweep too.
+            SimpleViewCopy.SignatureNote(vendorConfirmed: true, "NVIDIA graphics driver"),
+            SimpleViewCopy.SignatureNote(vendorConfirmed: false, "AMD graphics software"),
         ];
 
         foreach (var line in allCopy)

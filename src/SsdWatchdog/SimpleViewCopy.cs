@@ -157,6 +157,22 @@ public static class SimpleViewCopy
     /// <summary>Detail under a named problem: the one fix action (nothing else).</summary>
     public static string NamedProblemDetail(SignatureMatch match) => match.FixAction;
 
+    /// <summary>
+    /// The timeline's plain-language note for a Signature-confirmed incident:
+    /// "known &lt;software&gt; bug" for a vendor-confirmed bug, "reported
+    /// &lt;software&gt; problem" for a report-based one - the same wording
+    /// distinction as <see cref="NamedProblemTitle"/>, in the timeline's
+    /// lowercase form ("&lt;subject&gt; - &lt;note&gt;"). The templates live
+    /// in the copy seam, not the composition root (code-review finding 10);
+    /// they live HERE because the bug/problem wording distinction is ticket
+    /// #4's Simple-view convention and keeping both surfaces' templates
+    /// together is what stops them drifting apart.
+    /// </summary>
+    public static string SignatureNote(bool vendorConfirmed, string software) =>
+        vendorConfirmed
+            ? $"known {software} bug"
+            : $"reported {software} problem";
+
     /// <summary>Signature-match toast headline: names the bug (ticket #4, user story 10).</summary>
     public static string SignatureToastHeadline(SignatureMatch match) =>
         match.VendorConfirmed
