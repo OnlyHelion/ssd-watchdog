@@ -178,6 +178,43 @@
                                                 </Style>
                                             </TextBlock.Style>
                                         </TextBlock>
+
+                                        <!-- Named problems on THIS drive (code-review
+                                             finding 5): nested under the row - red title
+                                             + the one fix action, indented to read as
+                                             part of the drive. Hidden when none. -->
+                                        <ItemsControl ItemsSource="{Binding Problems}" Margin="16,8,0,0">
+                                            <ItemsControl.Style>
+                                                <Style TargetType="ItemsControl">
+                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding HasProblems}" Value="True">
+                                                            <Setter Property="Visibility" Value="Visible" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </ItemsControl.Style>
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Border Background="{StaticResource CardBackgroundBrush}"
+                                                            BorderBrush="{StaticResource ProblemBorderBrush}"
+                                                            BorderThickness="1" CornerRadius="10"
+                                                            Padding="12,10" Margin="0,0,0,8"
+                                                            AutomationProperties.Name="{Binding AutomationName}">
+                                                        <StackPanel>
+                                                            <TextBlock Text="{Binding Title}"
+                                                                       FontSize="13" FontWeight="SemiBold"
+                                                                       TextWrapping="Wrap"
+                                                                       Foreground="{StaticResource ProblemBrush}" />
+                                                            <TextBlock Text="{Binding FixAction}"
+                                                                       FontSize="12" Margin="0,4,0,0"
+                                                                       TextWrapping="Wrap"
+                                                                       Foreground="{StaticResource MutedTextBrush}" />
+                                                        </StackPanel>
+                                                    </Border>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
                                     </StackPanel>
                                 </Grid>
                             </Border>
@@ -198,7 +235,10 @@
                            Foreground="{StaticResource MutedTextBrush}" />
 
                 <!-- Known problems (ticket #4): named, signature-confirmed
-                     problems with one fix action each. Red = known problem. -->
+                     problems with one fix action each. Red = known problem.
+                     Code-review finding 5: matches naming a drive with a row
+                     now nest under that drive; this panel keeps the residual
+                     (drive-less or unmapped-drive matches). -->
                 <StackPanel x:Name="KnownProblemsPanel" Visibility="Collapsed" Margin="0,8,0,0">
                     <TextBlock Text="KNOWN PROBLEMS"
                                FontSize="11" FontWeight="Bold" Margin="2,4"

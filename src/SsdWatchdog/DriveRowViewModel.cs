@@ -20,6 +20,16 @@ public sealed class DriveRowViewModel
     /// </summary>
     public string? WearSentence { get; init; }
 
+    /// <summary>
+    /// Named (Signature-confirmed) problems on THIS drive (code-review finding
+    /// 5): nested under the drive's row instead of a separate panel. Matches
+    /// whose drive is unknown, or the row list does not carry, stay in the
+    /// residual KNOWN PROBLEMS panel - an honest fallback, never a silent drop.
+    /// </summary>
+    public IReadOnlyList<NamedProblemRowViewModel> Problems { get; init; } = [];
+
+    public bool HasProblems => Problems.Count > 0;
+
     /// <summary>Any non-healthy state: amber (generic) or red (signature-confirmed).</summary>
     public bool IsProblem => State != DriveState.Healthy;
 
