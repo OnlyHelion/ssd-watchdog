@@ -88,6 +88,14 @@ public partial class MainWindow : Window
         ExposureList.ItemsSource = exposures;
         ExposurePanel.Visibility = exposures.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
 
+        // Allowlisted writers (ticket #7): visible without alarm - a calm
+        // muted line when a known-normal writer is writing.
+        int allowlistedCount = result.AllowlistedWritersActive.Count;
+        AllowlistedNote.Text = allowlistedCount > 0
+            ? SimpleViewCopy.AllowlistedWritersNote(allowlistedCount)
+            : string.Empty;
+        AllowlistedNote.Visibility = allowlistedCount > 0 ? Visibility.Visible : Visibility.Collapsed;
+
         bool hasRows = result.DriveStatuses.Count > 0;
         DriveNote.Visibility = hasRows ? Visibility.Collapsed : Visibility.Visible;
         DriveNote.Text = driveSignalHealthy

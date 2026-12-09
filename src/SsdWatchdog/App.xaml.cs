@@ -5,6 +5,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using Hardcodet.Wpf.TaskbarNotification;
+using SsdWatchdog.Config;
 using SsdWatchdog.Detection;
 using SsdWatchdog.Monitoring;
 using SsdWatchdog.Persistence;
@@ -33,6 +34,11 @@ namespace SsdWatchdog;
 ///     GitHub Releases API and shows a notice when a newer version exists.
 ///     This is the app's only outbound call, by design: no telemetry, no
 ///     auto-update patching (spec).
+///
+/// Configuration (ticket 7): thresholds, budget, and the allowlist live in a
+/// plain-JSON file at %LOCALAPPDATA%\SSD Watchdog\config.json - written with
+/// the built-in defaults on first run, editable by the user or an IT admin
+/// (spec user story 23), degrading to defaults when malformed.
 /// </summary>
 public partial class App : Application
 {
@@ -111,8 +117,13 @@ public partial class App : Application
 
     private void StartMonitoring()
     {
-        var monitoringConfig = MonitoringConfig.Defaults;
-        var detectionConfig = DetectionConfig.Defaults;
+        // Config (ticket #7): the plain-JSON file at
+        // %LOCALAPPDATA%\SSD Watchdog\config.json - written with the built-in
+        // defaults on first run; a malformed or unreadable file degrades to
+        // the defaults, never to a crash.
+        var appConfig = ConfigFile.Load();
+        var monitoringConfig = appConfig.Monitoring;
+        var detectionConfig = appConfig.Detection;
 
         _sampler = new WriteRateSampler();
         _idleDetector = new IdleSignalDetector(monitoringConfig);
@@ -129,8 +140,27 @@ public partial class App : Application
             signatureFeed.Signatures.SelectMany(s => s.Artifacts),
             monitoringConfig);
 
-        var engine = new DetectionEngine(detectionConfig, SystemClock.Instance, signatureFeed.Signatures);
+        // Incident lifecycle (ticket #7): the in-process store keeps the full
+        // lifecycle for this run - one notification per incident, persist
+        // until dismissed, queryable timeline. WIRING POINT for ticket #6:
+        // its SQLite-backed IIncidentStore replaces this line to make the
+        // lifecycle survive restarts (same interface; dispose it with the
+        // monitoring adapters in DisposeMonitoring).
+        IIncidentStore incidentStore = new InMemoryIncidentStore();
+
+        var engine = new DetectionEngine(
+            detectionConfig,
+            SystemClock.Instance,
+            signatureFeed.Signatures,
+            incidentStore: incidentStore);
         var toastSink = new AnomalyToastSink(detectionConfig);
+
+        // Allowlist path verification (ticket #7): resolves image paths only
+        // for candidates matching a path-bearing allowlist entry; a no-op
+        // when the allowlist is empty or name-only.
+        var writeRateEnricher = new AllowlistPathEnricher(
+            detectionConfig.Allowlist,
+            new ProcessImagePathResolver());
 
         // Persistence + Self-footprint (ticket #6): SQLite rollups under
         // %LOCALAPPDATA%\SSD Watchdog, and the app's own writes measured with
@@ -164,6 +194,7 @@ public partial class App : Application
             PublishResult,
             versionScanner,
             artifactWatcher,
+            writeRateEnricher,
             _rollupRecorder,
             _selfFootprintMeter);
         _monitorLoop.Start();

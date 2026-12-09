@@ -1,0 +1,69 @@
+using System.Diagnostics;
+using System.IO;
+
+namespace SsdWatchdog.Config;
+
+/// <summary>
+/// The config file's home (ticket #7): %LOCALAPPDATA%\SSD Watchdog\config.json
+/// - per-user, no elevation, the same folder as the first-run marker. The
+/// file is written with the built-in defaults on first run; after that the
+/// admin's file is the single source of truth (spec user story 23: plain
+/// JSON, deployable and auditable across machines).
+///
+/// Loading never throws: a missing file is written, and a malformed or
+/// unreadable one degrades to the built-in defaults with a debug log - the
+/// tray app keeps watching either way. A broken file is never overwritten
+/// silently; it stays the admin's to fix.
+/// </summary>
+public static class ConfigFile
+{
+    /// <summary>The default config path (%LOCALAPPDATA%\SSD Watchdog\config.json).</summary>
+    public static string DefaultPath => System.IO.Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "SSD Watchdog",
+        "config.json");
+
+    /// <summary>
+    /// Loads the config from <paramref name="path"/> (default:
+    /// <see cref="DefaultPath"/>), writing the defaults on first run.
+    /// Never throws - any failure degrades to <see cref="AppConfig.Defaults"/>.
+    /// </summary>
+    public static AppConfig Load(string? path = null)
+    {
+        path ??= DefaultPath;
+
+        try
+        {
+            if (!File.Exists(path))
+            {
+                TryWriteDefaults(path);
+                return AppConfig.Defaults;
+            }
+
+            return ConfigDocument.Parse(File.ReadAllText(path));
+        }
+        catch (Exception ex)
+        {
+            // Unreadable, locked, denied - whatever it is, defaults keep the
+            // app watching.
+            Debug.WriteLine($"[ssd-watchdog] config could not be loaded from '{path}'; using defaults: {ex.Message}");
+            return AppConfig.Defaults;
+        }
+    }
+
+    private static void TryWriteDefaults(string path)
+    {
+        try
+        {
+            Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path)!);
+            File.WriteAllText(path, ConfigDocument.SerializeDefaults());
+            Debug.WriteLine($"[ssd-watchdog] first run: wrote the default config to '{path}'.");
+        }
+        catch (Exception ex)
+        {
+            // Best effort: without a writable file the app simply runs on the
+            // built-in defaults.
+            Debug.WriteLine($"[ssd-watchdog] the default config could not be written to '{path}': {ex.Message}");
+        }
+    }
+}

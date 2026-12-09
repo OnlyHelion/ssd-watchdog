@@ -28,6 +28,7 @@ public sealed class MonitorLoop : IDisposable
     private readonly Action<DetectionResult> _onResult;
     private readonly IInstalledVersionScanner? _versionScanner;
     private readonly IArtifactWatcher? _artifactWatcher;
+    private readonly IWriteRateEnricher? _writeRateEnricher;
     private readonly IRollupRecorder? _rollupRecorder;
     private readonly ISelfFootprintMeter? _selfFootprintMeter;
 
@@ -43,6 +44,7 @@ public sealed class MonitorLoop : IDisposable
         Action<DetectionResult> onResult,
         IInstalledVersionScanner? versionScanner = null,
         IArtifactWatcher? artifactWatcher = null,
+        IWriteRateEnricher? writeRateEnricher = null,
         IRollupRecorder? rollupRecorder = null,
         ISelfFootprintMeter? selfFootprintMeter = null)
     {
@@ -54,6 +56,7 @@ public sealed class MonitorLoop : IDisposable
         _onResult = onResult;
         _versionScanner = versionScanner;
         _artifactWatcher = artifactWatcher;
+        _writeRateEnricher = writeRateEnricher;
         _rollupRecorder = rollupRecorder;
         _selfFootprintMeter = selfFootprintMeter;
     }
@@ -144,8 +147,12 @@ public sealed class MonitorLoop : IDisposable
             var installedVersions = _versionScanner?.LatestScan;
             var artifactHits = _artifactWatcher?.Sample();
 
+            // Ticket #7: allowlist path verification enriches the process
+            // rates before the engine sees them (no-op without path entries).
+            var processes = _writeRateEnricher?.Enrich(sample.Processes) ?? sample.Processes;
+
             var result = _engine.Advance(new ObservationBatch(
-                sample.Processes,
+                processes,
                 sample.Drives,
                 isIdle,
                 installedVersions,
