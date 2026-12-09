@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/SsdWatchdog/SsdWatchdog.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/SsdWatchdog.Tests/SsdWatchdog.Tests.csproj" />
+  </Folder>
+</Solution>
