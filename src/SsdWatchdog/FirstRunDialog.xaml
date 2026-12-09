@@ -1,0 +1,40 @@
+<Window x:Class="SsdWatchdog.FirstRunDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:loc="clr-namespace:SsdWatchdog.Startup"
+        Title="SSD Watchdog"
+        Width="460" SizeToContent="Height"
+        ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        Background="{StaticResource WindowBackgroundBrush}"
+        Foreground="{StaticResource PrimaryTextBrush}"
+        FontFamily="Segoe UI" FontSize="14">
+    <!--
+        First-run "start with Windows" offer (ticket 9, user story 34).
+        Shown once; the toggle applies immediately, so closing the dialog
+        (Done or X) still keeps the user's choice. Copy comes from
+        FirstRunCopy (the tested copy seam).
+    -->
+    <StackPanel Margin="24,22,24,20">
+        <TextBlock Text="{x:Static loc:FirstRunCopy.Heading}"
+                   FontSize="17" FontWeight="Bold" />
+        <TextBlock Text="{x:Static loc:FirstRunCopy.Question}"
+                   TextWrapping="Wrap" Margin="0,10,0,16"
+                   Foreground="{StaticResource MutedTextBrush}" />
+        <CheckBox x:Name="StartWithWindowsCheckBox"
+                  Content="{x:Static loc:FirstRunCopy.ToggleLabel}"
+                  Foreground="{StaticResource PrimaryTextBrush}"
+                  Checked="StartWithWindowsCheckBox_Changed"
+                  Unchecked="StartWithWindowsCheckBox_Changed" />
+        <TextBlock Text="{x:Static loc:FirstRunCopy.LaterHint}"
+                   FontSize="12" Opacity="0.85" Margin="0,10,0,0"
+                   Foreground="{StaticResource MutedTextBrush}" />
+        <Button Content="{x:Static loc:FirstRunCopy.DoneButton}"
+                Style="{StaticResource GhostToggleStyle}"
+                IsDefault="True"
+                HorizontalAlignment="Right"
+                Margin="0,18,0,0"
+                Click="DoneButton_Click" />
+    </StackPanel>
+</Window>
