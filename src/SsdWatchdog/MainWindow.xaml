@@ -264,10 +264,17 @@
             </Border>
         </Grid>
 
-        <!-- Footer: privacy stance in plain language -->
-        <TextBlock Grid.Row="4"
-                   Text="{x:Static loc:SimpleViewPlaceholder.FooterLine}"
-                   FontSize="12.5" Margin="0,18,0,0"
-                   Foreground="{StaticResource MutedTextBrush}" />
+        <!-- Footer: the app's own footprint in plain language (ticket #6,
+             user story 31 - hidden until the meter has a real figure) plus
+             the standing privacy stance. -->
+        <StackPanel Grid.Row="4" Margin="0,18,0,0">
+            <TextBlock x:Name="SelfFootprintText"
+                       Visibility="Collapsed"
+                       FontSize="12.5"
+                       Foreground="{StaticResource MutedTextBrush}" />
+            <TextBlock Text="{x:Static loc:SimpleViewPlaceholder.FooterLine}"
+                       FontSize="12.5" Margin="0,6,0,0"
+                       Foreground="{StaticResource MutedTextBrush}" />
+        </StackPanel>
     </Grid>
 </Window>
