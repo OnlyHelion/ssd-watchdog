@@ -4,7 +4,8 @@ using Xunit;
 namespace SsdWatchdog.Tests;
 
 /// <summary>
-/// Tests for the Simple view's placeholder copy (ticket 2 seam).
+/// Tests for the main window's standing copy (ticket 2 seam, kept alive by
+/// ticket 3 - state-dependent copy moved to <see cref="SimpleViewCopyTests"/>).
 ///
 /// Convention from the spec's Testing Decisions: assert external, user-visible
 /// behaviour - the words a user would read - never internal structure. The
@@ -17,29 +18,15 @@ public class SimpleViewPlaceholderTests
     [
         SimpleViewPlaceholder.BrandName,
         SimpleViewPlaceholder.BrandTagline,
-        SimpleViewPlaceholder.Verdict,
-        SimpleViewPlaceholder.Detail,
-        SimpleViewPlaceholder.PerDriveNote,
         SimpleViewPlaceholder.AdvancedNote,
         SimpleViewPlaceholder.FooterLine,
     ];
 
     [Fact]
-    public void VerdictIsACalmAllClearThatSaysTheAppIsWatching()
+    public void BrandAndTaglineMatchTheProductVoice()
     {
-        Assert.StartsWith("All clear", SimpleViewPlaceholder.Verdict);
-        Assert.Contains("watching your drives", SimpleViewPlaceholder.Verdict, StringComparison.OrdinalIgnoreCase);
-    }
-
-    [Fact]
-    public void VerdictIsNotAFalseAlarm()
-    {
-        // Calm state: the verdict must not introduce problems that do not exist.
-        string[] alarmWords = ["wrong", "warning", "danger", "error", "problem", "alert", "urgent"];
-        foreach (var word in alarmWords)
-        {
-            Assert.DoesNotContain(word, SimpleViewPlaceholder.Verdict, StringComparison.OrdinalIgnoreCase);
-        }
+        Assert.Equal("SSD Watchdog", SimpleViewPlaceholder.BrandName);
+        Assert.Contains("writes to your drives", SimpleViewPlaceholder.BrandTagline, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
@@ -59,31 +46,6 @@ public class SimpleViewPlaceholderTests
                 Assert.DoesNotContain(term, line, StringComparison.OrdinalIgnoreCase);
             }
         }
-    }
-
-    [Fact]
-    public void BrandAndTaglineMatchTheProductVoice()
-    {
-        Assert.Equal("SSD Watchdog", SimpleViewPlaceholder.BrandName);
-        Assert.Contains("writes to your drives", SimpleViewPlaceholder.BrandTagline, StringComparison.OrdinalIgnoreCase);
-    }
-
-    [Fact]
-    public void DetailExplainsWhatHappensWithoutAlarming()
-    {
-        Assert.Contains("Nothing unusual", SimpleViewPlaceholder.Detail, StringComparison.OrdinalIgnoreCase);
-        string[] alarmWords = ["wrong", "warning", "danger", "error", "damage"];
-        foreach (var word in alarmWords)
-        {
-            Assert.DoesNotContain(word, SimpleViewPlaceholder.Detail, StringComparison.OrdinalIgnoreCase);
-        }
-    }
-
-    [Fact]
-    public void PerDriveNoteIsHonestAboutBeingAPlaceholder()
-    {
-        // Placeholder state must not pretend to show real per-drive data.
-        Assert.Contains("soon", SimpleViewPlaceholder.PerDriveNote, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
