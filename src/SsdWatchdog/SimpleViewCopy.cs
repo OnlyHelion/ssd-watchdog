@@ -24,6 +24,64 @@ public static class SimpleViewCopy
         _ => $"Something is writing a lot to {affectedDrives.Count} of your drives.",
     };
 
+    // ---------- tray quick status (code-review finding 6) ----------
+
+    /// <summary>
+    /// The tray's quick-status states: the tooltip and icon reflect the live
+    /// verdict at a glance. Priority: a signature-confirmed problem beats
+    /// active excessive writing, which beats an early warning, which beats
+    /// all clear.
+    /// </summary>
+    public enum TrayStatus
+    {
+        /// <summary>Nothing needs attention (green check).</summary>
+        AllClear,
+
+        /// <summary>Installed software is inside a known affected range (amber).</summary>
+        EarlyWarning,
+
+        /// <summary>Drives are writing excessively (amber).</summary>
+        WritingTooMuch,
+
+        /// <summary>A signature-confirmed problem affects a drive (red).</summary>
+        KnownProblem,
+    }
+
+    /// <summary>
+    /// Classifies the tray status from the latest result: red when a
+    /// signature-confirmed problem affects a drive, amber when drives are
+    /// writing excessively, amber for an early warning (an installed version
+    /// inside a known affected range), green when nothing needs attention.
+    /// </summary>
+    public static TrayStatus ClassifyTrayStatus(IReadOnlyList<DriveState> driveStates, int exposureCount)
+    {
+        if (driveStates.Contains(DriveState.KnownProblem))
+        {
+            return TrayStatus.KnownProblem;
+        }
+
+        if (driveStates.Contains(DriveState.WritingTooMuch))
+        {
+            return TrayStatus.WritingTooMuch;
+        }
+
+        return exposureCount > 0 ? TrayStatus.EarlyWarning : TrayStatus.AllClear;
+    }
+
+    /// <summary>
+    /// The tray tooltip's verdict half (the App prefixes the brand name):
+    /// plain language, calm, honest - the same rules as every Simple-view
+    /// string. The excessive-writing verdict reuses the tested
+    /// <see cref="ProblemVerdict"/> wording, which names the affected drives.
+    /// </summary>
+    public static string TrayTooltip(TrayStatus status, IReadOnlyList<string> affectedDrives) => status switch
+    {
+        TrayStatus.KnownProblem => "A known problem is affecting your drives.",
+        TrayStatus.WritingTooMuch => ProblemVerdict(affectedDrives),
+        TrayStatus.EarlyWarning => "An early warning about software on your PC.",
+        _ => AllClearVerdict,
+    };
+
     /// <summary>Per-drive status words (ticket 3's exact words).</summary>
     public const string StatusHealthy = "Healthy";
     public const string StatusWritingTooMuch = "Writing too much";

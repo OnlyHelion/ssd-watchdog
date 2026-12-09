@@ -319,7 +319,47 @@ public partial class App : Application
             _sqliteStore?.GetDriveDayHistory(DriveDayHistoryDays) ?? [],
             _sqliteStore?.GetSelfFootprintHistory() ?? []);
 
-        window.Dispatcher.BeginInvoke(() => window.UpdateFromResult(snapshot));
+        window.Dispatcher.BeginInvoke(() =>
+        {
+            window.UpdateFromResult(snapshot);
+            UpdateTrayQuickStatus(result);
+        });
+    }
+
+    /// <summary>
+    /// The tray's quick status (code-review finding 6): tooltip + icon follow
+    /// the live verdict - red disc for a signature-confirmed problem, amber
+    /// disc for excessive writing or an early warning, green check when all is
+    /// clear. The words come from the tested copy seam (SimpleViewCopy); the
+    /// all-clear tooltip set in OnStartup is replaced by the first tick.
+    /// </summary>
+    private void UpdateTrayQuickStatus(DetectionResult result)
+    {
+        var tray = _trayIcon;
+        if (tray is null)
+        {
+            return;
+        }
+
+        var status = SimpleViewCopy.ClassifyTrayStatus(
+            result.DriveStatuses.Select(s => s.State).ToList(),
+            result.Exposures.Count);
+
+        var iconKey = status switch
+        {
+            SimpleViewCopy.TrayStatus.KnownProblem => "TrayIconKnownProblemImage",
+            SimpleViewCopy.TrayStatus.WritingTooMuch => "TrayIconWarningImage",
+            SimpleViewCopy.TrayStatus.EarlyWarning => "TrayIconWarningImage",
+            _ => "TrayIconImage",
+        };
+
+        var affectedDrives = result.DriveStatuses
+            .Where(s => s.State != DriveState.Healthy)
+            .Select(s => s.Drive)
+            .ToList();
+
+        tray.ToolTipText = SimpleViewPlaceholder.BrandName + " - " + SimpleViewCopy.TrayTooltip(status, affectedDrives);
+        tray.IconSource = (DrawingImage)FindResource(iconKey);
     }
 
     private ContextMenu BuildTrayMenu()

@@ -163,6 +163,41 @@ public class SimpleViewCopyTests
             SimpleViewCopy.SelfFootprintLine(0));
     }
 
+    // ---------- tray quick status (code-review finding 6) ----------
+
+    [Theory]
+    // Priority: known problem > writing too much > early warning > all clear.
+    [InlineData(new[] { DriveState.Healthy }, 0, SimpleViewCopy.TrayStatus.AllClear)]
+    [InlineData(new[] { DriveState.Healthy, DriveState.Healthy }, 0, SimpleViewCopy.TrayStatus.AllClear)]
+    [InlineData(new[] { DriveState.Healthy }, 2, SimpleViewCopy.TrayStatus.EarlyWarning)]
+    [InlineData(new[] { DriveState.WritingTooMuch }, 1, SimpleViewCopy.TrayStatus.WritingTooMuch)]
+    [InlineData(new[] { DriveState.Healthy, DriveState.WritingTooMuch }, 0, SimpleViewCopy.TrayStatus.WritingTooMuch)]
+    [InlineData(new[] { DriveState.KnownProblem }, 3, SimpleViewCopy.TrayStatus.KnownProblem)]
+    [InlineData(new[] { DriveState.KnownProblem, DriveState.WritingTooMuch }, 0, SimpleViewCopy.TrayStatus.KnownProblem)]
+    public void TrayStatusFollowsThePriority(
+        DriveState[] driveStates,
+        int exposureCount,
+        SimpleViewCopy.TrayStatus expected) =>
+        Assert.Equal(expected, SimpleViewCopy.ClassifyTrayStatus(driveStates, exposureCount));
+
+    [Fact]
+    public void TrayTooltipIsPlainForEveryStatus()
+    {
+        Assert.Equal(
+            SimpleViewCopy.AllClearVerdict,
+            SimpleViewCopy.TrayTooltip(SimpleViewCopy.TrayStatus.AllClear, []));
+        Assert.Equal(
+            "An early warning about software on your PC.",
+            SimpleViewCopy.TrayTooltip(SimpleViewCopy.TrayStatus.EarlyWarning, []));
+        // The excessive-writing verdict reuses the tested ProblemVerdict words.
+        Assert.Equal(
+            "Something is writing a lot to your C: drive.",
+            SimpleViewCopy.TrayTooltip(SimpleViewCopy.TrayStatus.WritingTooMuch, ["C:"]));
+        Assert.Equal(
+            "A known problem is affecting your drives.",
+            SimpleViewCopy.TrayTooltip(SimpleViewCopy.TrayStatus.KnownProblem, ["C:"]));
+    }
+
     // ---------- plain-language rules over all copy ----------
 
     [Fact]
@@ -196,6 +231,12 @@ public class SimpleViewCopyTests
             SimpleViewCopy.SelfFootprintLine(500_000),
             SimpleViewCopy.SelfFootprintLine(3_400_000),
             SimpleViewCopy.SelfFootprintLine(2_500_000_000),
+            // DELIBERATE UPDATE (code-review finding 6): the tray's tooltip
+            // strings join the jargon sweep - same plain-language rules.
+            SimpleViewCopy.TrayTooltip(SimpleViewCopy.TrayStatus.AllClear, []),
+            SimpleViewCopy.TrayTooltip(SimpleViewCopy.TrayStatus.EarlyWarning, []),
+            SimpleViewCopy.TrayTooltip(SimpleViewCopy.TrayStatus.WritingTooMuch, ["C:", "D:"]),
+            SimpleViewCopy.TrayTooltip(SimpleViewCopy.TrayStatus.KnownProblem, ["C:"]),
         ];
 
         foreach (var line in allCopy)

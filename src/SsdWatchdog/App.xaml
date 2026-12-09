@@ -74,6 +74,33 @@
             </DrawingImage.Drawing>
         </DrawingImage>
 
+        <!-- Tray icon variants (code-review finding 6): the quick status
+             follows the live verdict - amber disc with a dark exclamation
+             (attention: excessive writing or an early warning), red disc
+             (signature-confirmed known problem). Same placeholder-mark
+             geometry as the green check; the colours are the app's semantic
+             hues (AmberBrush / ProblemBrush). -->
+        <DrawingImage x:Key="TrayIconWarningImage">
+            <DrawingImage.Drawing>
+                <DrawingGroup>
+                    <GeometryDrawing Brush="#D29922"
+                                     Geometry="M16,1 C24.8,1 31,7.2 31,16 C31,24.8 24.8,31 16,31 C7.2,31 1,24.8 1,16 C1,7.2 7.2,1 16,1 Z" />
+                    <GeometryDrawing Brush="#0D1117"
+                                     Geometry="M14.4,6.8 L17.6,6.8 L17,18.6 L15,18.6 Z M16,21.4 C17.2,21.4 18.2,22.4 18.2,23.6 C18.2,24.8 17.2,25.8 16,25.8 C14.8,25.8 13.8,24.8 13.8,23.6 C13.8,22.4 14.8,21.4 16,21.4 Z" />
+                </DrawingGroup>
+            </DrawingImage.Drawing>
+        </DrawingImage>
+        <DrawingImage x:Key="TrayIconKnownProblemImage">
+            <DrawingImage.Drawing>
+                <DrawingGroup>
+                    <GeometryDrawing Brush="#F85149"
+                                     Geometry="M16,1 C24.8,1 31,7.2 31,16 C31,24.8 24.8,31 16,31 C7.2,31 1,24.8 1,16 C1,7.2 7.2,1 16,1 Z" />
+                    <GeometryDrawing Brush="#0D1117"
+                                     Geometry="M14.4,6.8 L17.6,6.8 L17,18.6 L15,18.6 Z M16,21.4 C17.2,21.4 18.2,22.4 18.2,23.6 C18.2,24.8 17.2,25.8 16,25.8 C14.8,25.8 13.8,24.8 13.8,23.6 C13.8,22.4 14.8,21.4 16,21.4 Z" />
+                </DrawingGroup>
+            </DrawingImage.Drawing>
+        </DrawingImage>
+
         <!-- Ghost toggle button used in the Simple view header (Advanced toggle). -->
         <Style x:Key="GhostToggleStyle" TargetType="Button">
             <Setter Property="Background" Value="Transparent" />
