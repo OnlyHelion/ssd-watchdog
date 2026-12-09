@@ -515,6 +515,29 @@ public class DetectionEngineTests
         Assert.Empty(result.AllowlistedWritersActive);
     }
 
+    [Fact]
+    public void TheDefaultAllowlistSeedsSystemAsTheOnlySuppressedWriter()
+    {
+        // Code-review finding 3: the conservative default seed. System's
+        // writes (pagefile / hibernation file / crash dumps) are known-normal
+        // on an idle PC: suppressed from incidents and from writer candidacy,
+        // but still visible. Browsers are deliberately NOT seeded - the
+        // curated feed watches a browser extension as a real known bug.
+        var h = new EngineHarness(); // DetectionConfig.Defaults
+        var processes = new[]
+        {
+            new ProcessWriteRate("System#1", 5_000_000),  // seeded: suppressed, biggest writer
+            new ProcessWriteRate("chrome#1", 2_000_000),  // not seeded: stays a candidate
+        };
+        var drives = new[] { new DriveWriteRate("C:", 7_000_000) };
+
+        h.RunTicks(61, processes, drives);
+
+        var incident = Assert.Single(h.AllIncidents);
+        Assert.Equal("chrome#1", incident.TopWriterProcess); // System never becomes a candidate
+        Assert.Contains("System", h.Results[^1].AllowlistedWritersActive);
+    }
+
     // ---------- Slice 7: Simple-view drive status mapping ----------
 
     [Fact]
@@ -538,7 +561,7 @@ public class DetectionEngineTests
         Assert.Equal(DriveState.Healthy, h.Results[^1].DriveStatuses.Single(s => s.Drive == "C:").State);
     }
 
-    // ---------- Slice 6: bursty writers cross the budget on the true integral ----------
+    // ---------- Slice 4b: bursty writers cross the budget on the true integral ----------
 
     [Fact]
     public void BurstyWriterCrossesTheBudgetOnTheTrueIntegral()
@@ -567,7 +590,7 @@ public class DetectionEngineTests
         Assert.Equal("bursty.exe", incident.Subject);
     }
 
-    // ---------- Slice 7: per-process sustained rule (code-review finding 2) ----------
+    // ---------- Slice 8: per-process sustained rule (code-review finding 2) ----------
 
     [Fact]
     public void ASustainedIdleWriterIsNamedPerProcessWhenNoDriveEpisodeFires()
