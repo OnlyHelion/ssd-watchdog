@@ -8,8 +8,9 @@ namespace SsdWatchdog.Detection;
 /// Units are decimal SI: 1 MB = 1,000,000 bytes, 1 GB = 1,000,000,000 bytes
 /// (drive-endurance ratings such as TBW are decimal, and the spec says "~").
 ///
-/// Plain POCO with public setters so ticket #7 can externalise it to JSON
-/// without restructuring; <see cref="Defaults"/> is the built-in baseline.
+/// Ticket #7 externalises this POCO to the plain-JSON config file
+/// (%LOCALAPPDATA%\SSD Watchdog\config.json - see the Config namespace);
+/// <see cref="Defaults"/> is the built-in baseline the file starts from.
 /// </summary>
 public sealed class DetectionConfig
 {
@@ -22,8 +23,13 @@ public sealed class DetectionConfig
     /// <summary>Per-process writes (bytes) allowed in a rolling 24-hour window before a budget incident is raised.</summary>
     public double DailyBudgetBytes { get; init; } = 100_000_000_000;
 
-    /// <summary>Processes that are known-normal and never flagged (spec: allowlist). Empty in v1 defaults.</summary>
-    public IReadOnlySet<string> AllowlistedProcesses { get; init; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    /// <summary>
+    /// Known-normal writers that never raise alerts or incidents and are never
+    /// named as a runaway writer (spec: allowlist; ticket #7). Identity matching
+    /// normalises PDH instance names ("#N" suffixes, ".exe", casing) - see
+    /// <see cref="Allowlist"/>. Empty in the v1 defaults.
+    /// </summary>
+    public IReadOnlyList<AllowlistEntry> Allowlist { get; init; } = [];
 
     /// <summary>The spec's default numbers.</summary>
     public static DetectionConfig Defaults { get; } = new();

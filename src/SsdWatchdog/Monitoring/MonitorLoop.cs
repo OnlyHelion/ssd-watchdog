@@ -27,6 +27,7 @@ public sealed class MonitorLoop : IDisposable
     private readonly Action<DetectionResult> _onResult;
     private readonly IInstalledVersionScanner? _versionScanner;
     private readonly IArtifactWatcher? _artifactWatcher;
+    private readonly IWriteRateEnricher? _writeRateEnricher;
 
     private CancellationTokenSource? _cts;
     private Task? _loopTask;
@@ -39,7 +40,8 @@ public sealed class MonitorLoop : IDisposable
         IAlertSink alertSink,
         Action<DetectionResult> onResult,
         IInstalledVersionScanner? versionScanner = null,
-        IArtifactWatcher? artifactWatcher = null)
+        IArtifactWatcher? artifactWatcher = null,
+        IWriteRateEnricher? writeRateEnricher = null)
     {
         _sampler = sampler;
         _idleDetector = idleDetector;
@@ -49,6 +51,7 @@ public sealed class MonitorLoop : IDisposable
         _onResult = onResult;
         _versionScanner = versionScanner;
         _artifactWatcher = artifactWatcher;
+        _writeRateEnricher = writeRateEnricher;
     }
 
     /// <summary>Starts the background sampling loop. Safe to call once.</summary>
@@ -123,8 +126,12 @@ public sealed class MonitorLoop : IDisposable
             var installedVersions = _versionScanner?.LatestScan;
             var artifactHits = _artifactWatcher?.Sample();
 
+            // Ticket #7: allowlist path verification enriches the process
+            // rates before the engine sees them (no-op without path entries).
+            var processes = _writeRateEnricher?.Enrich(sample.Processes) ?? sample.Processes;
+
             var result = _engine.Advance(new ObservationBatch(
-                sample.Processes,
+                processes,
                 sample.Drives,
                 isIdle,
                 installedVersions,
