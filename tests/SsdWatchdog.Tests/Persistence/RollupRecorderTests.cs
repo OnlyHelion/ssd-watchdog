@@ -1,6 +1,7 @@
 using SsdWatchdog.Detection;
 using SsdWatchdog.Monitoring;
 using SsdWatchdog.Persistence;
+using SsdWatchdog.Smart;
 
 namespace SsdWatchdog.Tests.Persistence;
 
@@ -241,10 +242,79 @@ public class RollupRecorderTests
         var sample = new SmartHourlySample(499_116, "C:", 2, 12_345, true, 35, 8_760);
         recorder.RecordSmartHourly(sample);
 
-        // Ticket #5's SMART sampler feeds this seam (its wiring to the store
-        // is the documented follow-up); the recorder adds nothing between
-        // it and the store.
+        // Ticket #5's SMART sampler feeds this seam through the observation
+        // mapping (ticket #10); the recorder adds nothing between it and
+        // the store.
         Assert.Same(sample, Assert.Single(store.SmartSamples));
+    }
+
+    [Fact]
+    public void MappedObservationBecomesTheHourlySampleAndPassesThroughToTheStore()
+    {
+        // Ticket #10's glue, covered at the existing recorder seam (no new
+        // test surface): the sampler's per-device observation maps onto the
+        // sample row and rides the recorder's passthrough to the store.
+        var store = new FakeRollupStore();
+        var recorder = new RollupRecorder(PersistenceConfig.Defaults, store);
+
+        // Mirrors the real 980 PRO reading in WearSeamTests: endurance_used
+        // present, so it wins over the NVMe log field.
+        var snapshot = new SmartDeviceSnapshot(
+            DeviceName: "/dev/sdf",
+            ModelName: "Samsung SSD 980 PRO 1TB",
+            Protocol: SmartDeviceProtocol.Nvme,
+            SmartStatusPassed: true,
+            EnduranceUsedPercent: 6,
+            PercentageUsed: 6,
+            DataUnitsWritten: 81_305_114,
+            PowerOnHours: 12_080,
+            TemperatureC: 57.4);
+
+        // 2026-12-09T13:45Z floors into the 13:00 hour bucket (hour key
+        // 499117 = 499116 + 1, same independent computation as the file header).
+        var sample = SmartHourlySample.FromObservation(
+            new SmartWearObservation("C:", snapshot),
+            new DateTimeOffset(2026, 12, 9, 13, 45, 0, TimeSpan.Zero));
+
+        Assert.NotNull(sample);
+        Assert.Equal(499_117, sample.HourUtc);
+        Assert.Equal("C:", sample.DriveKey);
+        Assert.Equal(6, sample.PercentageUsed);
+        Assert.Equal(81_305_114, sample.DataUnitsWritten);
+        Assert.True(sample.SmartPassed);
+        Assert.Equal(57, sample.TemperatureC); // rounded from 57.4
+        Assert.Equal(12_080, sample.PowerOnHours);
+
+        recorder.RecordSmartHourly(sample);
+        Assert.Same(sample, Assert.Single(store.SmartSamples));
+    }
+
+    [Fact]
+    public void UnknownReaderValuesStayNullAndUnmappedDevicesGetNoSample()
+    {
+        // "SMART degrades gracefully": a field the reader could not obtain
+        // stays null, never zero - including DataUnitsWritten, where 0 means
+        // "not reported" per the snapshot's own contract.
+        var snapshot = new SmartDeviceSnapshot(
+            DeviceName: "/dev/sda",
+            ModelName: "Some HDD",
+            Protocol: SmartDeviceProtocol.Ata,
+            DataUnitsWritten: 0);
+
+        var sample = SmartHourlySample.FromObservation(new SmartWearObservation("D:", snapshot), T0);
+
+        Assert.NotNull(sample);
+        Assert.Equal(499_116, sample.HourUtc); // T0 = 2026-12-09T12:00:00Z
+        Assert.Equal("D:", sample.DriveKey);
+        Assert.Null(sample.PercentageUsed);
+        Assert.Null(sample.DataUnitsWritten); // 0 = "not reported", never a baseline
+        Assert.Null(sample.SmartPassed);
+        Assert.Null(sample.TemperatureC);
+        Assert.Null(sample.PowerOnHours);
+
+        // Unmapped device: no drive letter -> no row (its wear still reaches
+        // the engine's per-device reports).
+        Assert.Null(SmartHourlySample.FromObservation(new SmartWearObservation(null, snapshot), T0));
     }
 
     // ---------- retention ----------
