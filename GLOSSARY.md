@@ -8,6 +8,10 @@ A Windows tray app that catches programs writing excessive data to SSDs while th
 The toggleable power-user presentation of the main window: full **Self-footprint**, wear figures, writers leaderboard, incident timeline, and exposure scan.
 _Avoid_: expert mode, detail mode
 
+**Allowlist**:
+The user-curated list of known-normal writers. An allowlisted writer's activity is never flagged as a **Runaway writer** and never raises an **Incident**, but it stays visible in the app - suppressed, not hidden.
+_Avoid_: whitelist, exclusion list, trusted list
+
 **Deep scan**:
 An opt-in attribution tier that pins a process's writes to the exact files and volumes they land on, as opposed to the always-on approximate rate tier.
 _Avoid_: ETW mode, full scan, trace mode
@@ -15,6 +19,10 @@ _Avoid_: ETW mode, full scan, trace mode
 **Exposure scan**:
 An early-warning check that matches installed software versions against a **Signature**'s affected range, surfacing risk before any runaway writes are observed.
 _Avoid_: compatibility check, vulnerability scan
+
+**Incident**:
+A detected problem - excessive writing, or a **Runaway writer** confirmed by a **Signature** - that notifies exactly once and persists until the user dismisses it. A condition that recurs after dismissal is a new **Incident**.
+_Avoid_: alert, notification (each names the one-off notice, not the persistent problem)
 
 **Runaway writer**:
 A process, service, or extension that writes to an SSD continuously and in volumes far beyond its intended purpose, accelerating drive wear.
