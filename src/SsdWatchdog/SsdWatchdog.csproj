@@ -49,6 +49,14 @@
         in .NET 10 it ships in the framework (NU1510), so no explicit package
         is needed.
     -->
+    <!--
+        SQLite rollups (ticket #6). 10.0.x aligns with the .NET 10 TFM; the
+        bundle pulls the native e_sqlite3, which IncludeNativeLibrariesForSelfExtract
+        above embeds in the single-file publish (extracted to %TEMP%\.net at
+        runtime - verified: the publish output stays ONE exe, no stray
+        e_sqlite3.dll). Raw ADO.NET, no EF Core: the footprint stays small.
+    -->
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.16" />
   </ItemGroup>
 
   <ItemGroup>
