@@ -1,0 +1,734 @@
+<UserControl x:Class="SsdWatchdog.AdvancedDashboard"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:loc="clr-namespace:SsdWatchdog"
+             FontFamily="Segoe UI Variable Text, Segoe UI"
+             AutomationProperties.Name="Advanced view">
+    <!--
+        The Advanced view (ticket #8): the A1 dashboard rewritten against the
+        prototype/ui-variations design source (never merged). Exact token
+        hexes from the audited palette (all 57 pairs pass WCAG AA); semantic
+        colour language: red = known problem/alarm, amber = attention/
+        anomaly, green = healthy/resolved, blue = accent/drive letters/low
+        wear, violet = Self-footprint. Every visualisation carries its value
+        as a label (ring automation name + numeral, bar + GB/day, sparkline +
+        TB/day figure). WPF deviations noted in the ticket report: no
+        letter-spacing/text-transform, no tabular figures, cards at fixed
+        width instead of auto-fit 1fr.
+    -->
+    <ScrollViewer Background="{StaticResource WindowBackgroundBrush}"
+                  VerticalScrollBarVisibility="Auto"
+                  HorizontalScrollBarVisibility="Disabled">
+        <StackPanel>
+            <!-- Backbar (A1): the way back to the Simple view. -->
+            <Border Background="{StaticResource CardBackgroundBrush}"
+                    BorderBrush="{StaticResource CardBorderBrush}"
+                    BorderThickness="0,0,0,1"
+                    Padding="22,10">
+                <StackPanel Orientation="Horizontal">
+                    <Button x:Name="BackButton"
+                            Style="{StaticResource BackBarButtonStyle}"
+                            Content="&#x2039; Back to simple view"
+                            AutomationProperties.Name="Back to simple view"
+                            AutomationProperties.HelpText="Return to the plain-language Simple view"
+                            Click="BackButton_Click" />
+                    <TextBlock Text="Advanced view - the full dashboard"
+                               FontSize="12.5"
+                               Margin="14,0,0,0"
+                               VerticalAlignment="Center"
+                               Foreground="{StaticResource MutedTextBrush}" />
+                </StackPanel>
+            </Border>
+
+            <Grid Margin="22,20,24,22">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <!-- Header: title + generated sub-line + the live strip. -->
+                <Grid Grid.Row="0" Margin="0,0,0,20">
+                    <StackPanel HorizontalAlignment="Left">
+                        <TextBlock Text="{x:Static loc:SimpleViewPlaceholder.BrandName}"
+                                   FontSize="21" FontWeight="Bold" />
+                        <TextBlock x:Name="HeaderSubText"
+                                   FontSize="11.5" FontWeight="SemiBold"
+                                   Margin="0,2,0,0"
+                                   Foreground="{StaticResource MutedTextBrush}" />
+                    </StackPanel>
+
+                    <!-- "Writing now": who is writing at this instant; idle
+                         writers are amber (the composite idle signal). -->
+                    <Border HorizontalAlignment="Right"
+                            VerticalAlignment="Center"
+                            Background="{StaticResource LiveStripBackgroundBrush}"
+                            BorderBrush="{StaticResource LiveStripBorderBrush}"
+                            BorderThickness="1" CornerRadius="10"
+                            Padding="14,8"
+                            AutomationProperties.Name="Writing now">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Ellipse Width="9" Height="9"
+                                         Fill="{StaticResource HealthyBrush}"
+                                         VerticalAlignment="Center" />
+                                <TextBlock Text="{x:Static loc:AdvancedViewCopy.LiveStripLabel}"
+                                           FontSize="11" FontWeight="Bold"
+                                           Margin="10,0,0,0"
+                                           VerticalAlignment="Center"
+                                           Foreground="{StaticResource MutedTextBrush}" />
+                                <TextBlock x:Name="LiveTotalText"
+                                           FontSize="17" FontWeight="Bold"
+                                           Margin="10,0,0,0"
+                                           VerticalAlignment="Center" />
+                            </StackPanel>
+                            <ItemsControl Grid.Column="1"
+                                          x:Name="LiveWritersList"
+                                          Margin="12,0,0,0"
+                                          VerticalAlignment="Center">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <WrapPanel />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <StackPanel Orientation="Horizontal" Margin="0,0,12,0">
+                                            <TextBlock Text="{Binding RateText}"
+                                                       FontSize="12"
+                                                       VerticalAlignment="Center"
+                                                       Foreground="{StaticResource MutedTextBrush}" />
+                                            <TextBlock Text="idle"
+                                                       FontSize="12" FontWeight="Bold"
+                                                       Margin="5,0,0,0"
+                                                       VerticalAlignment="Center"
+                                                       Foreground="{StaticResource AmberLightBrush}"
+                                                       Visibility="{Binding IsWritingWhileIdle, Converter={StaticResource BoolToVisibilityConverter}}" />
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </Grid>
+                    </Border>
+                </Grid>
+
+                <!-- Drives grid: one card per drive (wear ring + figures, or
+                     the HDD written-total fallback). -->
+                <ItemsControl Grid.Row="1" x:Name="DriveCardsList" Margin="0,0,0,14">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <WrapPanel />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border Background="{StaticResource CardBackgroundBrush}"
+                                    BorderBrush="{StaticResource CardBorderBrush}"
+                                    BorderThickness="1" CornerRadius="12"
+                                    Padding="16,18"
+                                    Width="264"
+                                    Margin="0,0,14,14"
+                                    AutomationProperties.Name="{Binding AutomationName}">
+                                <StackPanel>
+                                    <!-- Head: letter + model + interface tag -->
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+                                        <TextBlock Text="{Binding Drive}"
+                                                   FontSize="14" FontWeight="Bold"
+                                                   Foreground="{StaticResource AccentBlueBrush}" />
+                                        <TextBlock Text="{Binding ModelName}"
+                                                   FontSize="13" FontWeight="SemiBold"
+                                                   Margin="7,0,0,0"
+                                                   VerticalAlignment="Center"
+                                                   TextTrimming="CharacterEllipsis"
+                                                   Visibility="{Binding ModelName, Converter={StaticResource StringToVisibilityConverter}}" />
+                                        <Border BorderBrush="{StaticResource SubtleBorderBrush}"
+                                                BorderThickness="1" CornerRadius="4"
+                                                Padding="6,0" Margin="7,0,0,0"
+                                                VerticalAlignment="Center"
+                                                Visibility="{Binding InterfaceTag, Converter={StaticResource StringToVisibilityConverter}}">
+                                            <TextBlock Text="{Binding InterfaceTag}"
+                                                       FontSize="10.5" FontWeight="Bold"
+                                                       Foreground="{StaticResource MutedTextBrush}" />
+                                        </Border>
+                                    </StackPanel>
+
+                                    <!-- Gauge row: the ring numeral + ring (TBW
+                                         path), or the written-total numeral
+                                         (HDD path - no ring, per prototype). -->
+                                    <Grid Margin="0,0,0,10"
+                                          Visibility="{Binding HasRing, Converter={StaticResource BoolToVisibilityConverter}}">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                            <TextBlock FontSize="30" FontWeight="Bold" LineHeight="30">
+                                                <Run Text="{Binding WearPercentText}" /><Run Text="%" />
+                                            </TextBlock>
+                                            <TextBlock Text="{Binding TbwSubLabel}"
+                                                       FontSize="10.5" FontWeight="Bold"
+                                                       Margin="0,5,0,0"
+                                                       Foreground="{StaticResource MutedTextBrush}" />
+                                        </StackPanel>
+                                        <!-- The ring: 58px box, 7px stroke; the
+                                             stroke is centred on a 51px path,
+                                             so the outer edge is 58. Track +
+                                             fill share the geometry; the fill
+                                             is a dash arc rotated to 12 o'clock. -->
+                                        <Grid Grid.Column="1" Width="58" Height="58"
+                                              HorizontalAlignment="Right"
+                                              AutomationProperties.Name="{Binding RingAutomationName}">
+                                            <Ellipse Width="51" Height="51"
+                                                     Stroke="{StaticResource CardBorderBrush}"
+                                                     StrokeThickness="7" />
+                                            <Ellipse Width="51" Height="51"
+                                                     StrokeThickness="7"
+                                                     StrokeDashArray="{Binding RingDash}"
+                                                     StrokeStartLineCap="Round"
+                                                     StrokeEndLineCap="Round"
+                                                     RenderTransformOrigin="0.5,0.5">
+                                                <Ellipse.RenderTransform>
+                                                    <RotateTransform Angle="-90" />
+                                                </Ellipse.RenderTransform>
+                                                <Ellipse.Style>
+                                                    <Style TargetType="Ellipse">
+                                                        <Setter Property="Stroke" Value="{StaticResource AccentBlueBrush}" />
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding RingClass}" Value="Mid">
+                                                                <Setter Property="Stroke" Value="{StaticResource AmberBrush}" />
+                                                            </DataTrigger>
+                                                            <DataTrigger Binding="{Binding RingClass}" Value="High">
+                                                                <Setter Property="Stroke" Value="{StaticResource ProblemBrush}" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Ellipse.Style>
+                                            </Ellipse>
+                                        </Grid>
+                                    </Grid>
+
+                                    <!-- HDD fallback: big written total, no ring. -->
+                                    <StackPanel Margin="0,0,0,10"
+                                                Visibility="{Binding HasWrittenTotal, Converter={StaticResource BoolToVisibilityConverter}}">
+                                        <TextBlock Text="{Binding WrittenTotalText}"
+                                                   FontSize="30" FontWeight="Bold" LineHeight="30" />
+                                        <TextBlock Text="{Binding WrittenTotalSubLabel}"
+                                                   FontSize="10.5" FontWeight="Bold"
+                                                   Margin="0,5,0,0"
+                                                   Foreground="{StaticResource MutedTextBrush}" />
+                                    </StackPanel>
+
+                                    <!-- Honest notes (no SMART yet / unreadable /
+                                         nothing numeric reported). -->
+                                    <TextBlock Text="{Binding NoteText}"
+                                               FontSize="12.5" TextWrapping="Wrap"
+                                               Margin="0,0,0,5"
+                                               Foreground="{StaticResource MutedTextBrush}"
+                                               Visibility="{Binding NoteText, Converter={StaticResource StringToVisibilityConverter}}" />
+
+                                    <!-- Facts: written/TBW, power-on, health. -->
+                                    <TextBlock Text="{Binding FactsLine}"
+                                               FontSize="12.5" TextWrapping="Wrap"
+                                               Margin="0,5,0,0"
+                                               Foreground="{StaticResource MutedTextBrush}"
+                                               Visibility="{Binding FactsLine, Converter={StaticResource StringToVisibilityConverter}}" />
+
+                                    <!-- Trend mark: red accelerating / muted steady. -->
+                                    <TextBlock Text="{Binding TrendText}"
+                                               FontSize="12.5"
+                                               Margin="0,5,0,0"
+                                               Visibility="{Binding HasTrend, Converter={StaticResource BoolToVisibilityConverter}}">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Foreground" Value="{StaticResource MutedTextBrush}" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding Trend}" Value="Accelerating">
+                                                        <Setter Property="Foreground" Value="{StaticResource ProblemBrush}" />
+                                                        <Setter Property="FontWeight" Value="Bold" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+
+                                    <!-- Sparkrow: 7-day sparkline + today's figure. -->
+                                    <Border BorderBrush="{StaticResource CardBorderBrush}"
+                                            BorderThickness="0,1,0,0"
+                                            Padding="0,9,0,0" Margin="0,9,0,0"
+                                            Visibility="{Binding HasTodayRate, Converter={StaticResource BoolToVisibilityConverter}}">
+                                        <StackPanel Orientation="Horizontal">
+                                            <Polyline Points="{Binding SparklinePoints}"
+                                                      Stroke="{StaticResource MutedTextBrush}"
+                                                      StrokeThickness="1.5"
+                                                      Width="70" Height="20"
+                                                      Stretch="None"
+                                                      VerticalAlignment="Center"
+                                                      Visibility="{Binding HasSparkline, Converter={StaticResource BoolToVisibilityConverter}}" />
+                                            <TextBlock FontSize="12" Margin="7,0,0,0" VerticalAlignment="Center">
+                                                <Run Text="{Binding TodayRateValue}" FontWeight="Bold"
+                                                     Foreground="{StaticResource PrimaryTextBrush}" />
+                                                <Run Text=" " />
+                                                <Run Text="{Binding TodayRateUnit}"
+                                                     Foreground="{StaticResource MutedTextBrush}" />
+                                            </TextBlock>
+                                        </StackPanel>
+                                    </Border>
+                                </StackPanel>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+
+                <!-- Two columns: top writers | incident timeline. -->
+                <Grid Grid.Row="2" Margin="0,0,0,14">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="5*" />
+                        <ColumnDefinition Width="14" />
+                        <ColumnDefinition Width="4*" />
+                    </Grid.ColumnDefinitions>
+
+                    <!-- Top writers leaderboard. -->
+                    <Border Grid.Column="0"
+                            Background="{StaticResource CardBackgroundBrush}"
+                            BorderBrush="{StaticResource CardBorderBrush}"
+                            BorderThickness="1" CornerRadius="12"
+                            Padding="16,18"
+                            AutomationProperties.Name="Top writers">
+                        <StackPanel>
+                            <TextBlock Text="{x:Static loc:AdvancedViewCopy.TopWritersHeading}"
+                                       FontSize="12" FontWeight="Bold"
+                                       Margin="0,0,0,12"
+                                       Foreground="{StaticResource MutedTextBrush}" />
+                            <TextBlock x:Name="NoWritersNote"
+                                       Text="{x:Static loc:AdvancedViewCopy.NoWritersNote}"
+                                       FontSize="12.5" Margin="0,4,0,4"
+                                       Visibility="Collapsed"
+                                       Foreground="{StaticResource MutedTextBrush}" />
+                            <ItemsControl x:Name="WritersList">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border BorderBrush="{StaticResource CardBorderBrush}"
+                                                BorderThickness="0,0,0,1"
+                                                Padding="0,10">
+                                            <StackPanel>
+                                                <!-- Name + status chip + idle badge + GB/day. -->
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <StackPanel Grid.Column="0" Orientation="Horizontal">
+                                                        <TextBlock Text="{Binding Name}"
+                                                                   FontSize="13.5" FontWeight="SemiBold"
+                                                                   VerticalAlignment="Center" />
+                                                        <Border CornerRadius="10" Padding="8,1"
+                                                                Margin="8,0,0,0" VerticalAlignment="Center">
+                                                            <Border.Style>
+                                                                <Style TargetType="Border">
+                                                                    <Setter Property="Background" Value="{StaticResource ChipAllowBackgroundBrush}" />
+                                                                    <Style.Triggers>
+                                                                        <DataTrigger Binding="{Binding ChipKey}" Value="Sig">
+                                                                            <Setter Property="Background" Value="{StaticResource ChipSigBackgroundBrush}" />
+                                                                        </DataTrigger>
+                                                                        <DataTrigger Binding="{Binding ChipKey}" Value="Anomaly">
+                                                                            <Setter Property="Background" Value="{StaticResource ChipAnomalyBackgroundBrush}" />
+                                                                        </DataTrigger>
+                                                                        <DataTrigger Binding="{Binding ChipKey}" Value="Self">
+                                                                            <Setter Property="Background" Value="{StaticResource ChipSelfBackgroundBrush}" />
+                                                                        </DataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </Border.Style>
+                                                            <TextBlock Text="{Binding ChipText}" VerticalAlignment="Center">
+                                                                <TextBlock.Style>
+                                                                    <Style TargetType="TextBlock" BasedOn="{StaticResource ChipTextStyle}">
+                                                                        <Setter Property="Foreground" Value="{StaticResource GreyLightBrush}" />
+                                                                        <Style.Triggers>
+                                                                            <DataTrigger Binding="{Binding ChipKey}" Value="Sig">
+                                                                                <Setter Property="Style" Value="{StaticResource ChipSigTextStyle}" />
+                                                                            </DataTrigger>
+                                                                            <DataTrigger Binding="{Binding ChipKey}" Value="Anomaly">
+                                                                                <Setter Property="Style" Value="{StaticResource ChipAnomalyTextStyle}" />
+                                                                            </DataTrigger>
+                                                                            <DataTrigger Binding="{Binding ChipKey}" Value="Self">
+                                                                                <Setter Property="Style" Value="{StaticResource ChipSelfTextStyle}" />
+                                                                            </DataTrigger>
+                                                                        </Style.Triggers>
+                                                                    </Style>
+                                                                </TextBlock.Style>
+                                                            </TextBlock>
+                                                        </Border>
+                                                        <Border CornerRadius="10" Padding="8,1"
+                                                                Margin="6,0,0,0" VerticalAlignment="Center"
+                                                                Background="{StaticResource ChipIdleBackgroundBrush}"
+                                                                Visibility="{Binding IsWritingWhileIdle, Converter={StaticResource BoolToVisibilityConverter}}">
+                                                            <TextBlock Text="{x:Static loc:AdvancedViewCopy.ChipIdle}"
+                                                                       Style="{StaticResource ChipAnomalyTextStyle}" />
+                                                        </Border>
+                                                    </StackPanel>
+                                                    <TextBlock Grid.Column="1" VerticalAlignment="Center">
+                                                        <Run Text="{Binding GbPerDayText}" FontSize="18" FontWeight="Bold" />
+                                                        <Run Text=" GB/day" FontSize="11" FontWeight="Bold"
+                                                             Foreground="{StaticResource MutedTextBrush}" />
+                                                    </TextBlock>
+                                                </Grid>
+
+                                                <!-- The bar: fraction of the top writer; amber while idle. -->
+                                                <Border Height="6" CornerRadius="3"
+                                                        Background="{StaticResource CardBorderBrush}"
+                                                        Margin="0,7,0,6">
+                                                    <Grid>
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="{Binding BarFilledColumn}" />
+                                                            <ColumnDefinition Width="{Binding BarRemainderColumn}" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <Border Grid.Column="0" CornerRadius="3">
+                                                            <Border.Style>
+                                                                <Style TargetType="Border">
+                                                                    <Setter Property="Background" Value="{StaticResource AccentBlueBrush}" />
+                                                                    <Style.Triggers>
+                                                                        <DataTrigger Binding="{Binding BarIsIdle}" Value="True">
+                                                                            <Setter Property="Background" Value="{StaticResource AmberBrush}" />
+                                                                        </DataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </Border.Style>
+                                                        </Border>
+                                                    </Grid>
+                                                </Border>
+
+                                                <!-- Sub-line: what it is doing right now. -->
+                                                <TextBlock FontSize="12" Foreground="{StaticResource MutedTextBrush}">
+                                                    <Run Text="{Binding MbPerSecText}" FontWeight="Bold"
+                                                         Foreground="{StaticResource PrimaryTextBrush}" />
+                                                    <Run Text=" MB/s right now" />
+                                                </TextBlock>
+
+                                                <!-- Signature line: the named bug + fix (blue). -->
+                                                <TextBlock Text="{Binding SignatureLine}"
+                                                           FontSize="12" FontWeight="SemiBold"
+                                                           TextWrapping="Wrap"
+                                                           Margin="0,4,0,0"
+                                                           Foreground="{StaticResource AccentBlueLightBrush}"
+                                                           Visibility="{Binding SignatureLine, Converter={StaticResource StringToVisibilityConverter}}" />
+                                            </StackPanel>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Incident timeline: newest first, lifecycle marks,
+                         dismiss wired to the engine. -->
+                    <Border Grid.Column="2"
+                            Background="{StaticResource CardBackgroundBrush}"
+                            BorderBrush="{StaticResource CardBorderBrush}"
+                            BorderThickness="1" CornerRadius="12"
+                            Padding="16,18"
+                            AutomationProperties.Name="Incident timeline">
+                        <StackPanel>
+                            <TextBlock Text="{x:Static loc:AdvancedViewCopy.TimelineHeading}"
+                                       FontSize="12" FontWeight="Bold"
+                                       Margin="0,0,0,12"
+                                       Foreground="{StaticResource MutedTextBrush}" />
+                            <TextBlock x:Name="NoIncidentsNote"
+                                       Text="{x:Static loc:AdvancedViewCopy.NoIncidentsNote}"
+                                       FontSize="12.5" Margin="0,4,0,4"
+                                       Visibility="Collapsed"
+                                       Foreground="{StaticResource MutedTextBrush}" />
+                            <ItemsControl x:Name="IncidentsList">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid Margin="0,0,0,16">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="14" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+
+                                            <!-- Rail + severity dot. -->
+                                            <Grid Grid.Column="0">
+                                                <Border Width="2" HorizontalAlignment="Center"
+                                                        Background="{StaticResource CardBorderBrush}" />
+                                                <Ellipse Width="10" Height="10"
+                                                         HorizontalAlignment="Center"
+                                                         VerticalAlignment="Top" Margin="0,3,0,0"
+                                                         Stroke="{StaticResource CardBackgroundBrush}"
+                                                         StrokeThickness="2">
+                                                    <Ellipse.Style>
+                                                        <Style TargetType="Ellipse">
+                                                            <Setter Property="Fill" Value="{StaticResource AmberBrush}" />
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding SeverityBrushKey}" Value="ProblemBrush">
+                                                                    <Setter Property="Fill" Value="{StaticResource ProblemBrush}" />
+                                                                </DataTrigger>
+                                                                <DataTrigger Binding="{Binding SeverityBrushKey}" Value="HealthyBrush">
+                                                                    <Setter Property="Fill" Value="{StaticResource HealthyBrush}" />
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </Ellipse.Style>
+                                                </Ellipse>
+                                            </Grid>
+
+                                            <StackPanel Grid.Column="1">
+                                                <!-- Meta: time · drive · kind chip · severity word. -->
+                                                <StackPanel Orientation="Horizontal">
+                                                    <TextBlock Text="{Binding MetaPrefix}"
+                                                               FontSize="11.5" FontWeight="SemiBold"
+                                                               VerticalAlignment="Center"
+                                                               Foreground="{StaticResource MutedTextBrush}" />
+                                                    <Border CornerRadius="10" Padding="8,1"
+                                                            Margin="7,0,0,0" VerticalAlignment="Center">
+                                                        <Border.Style>
+                                                            <Style TargetType="Border">
+                                                                <Setter Property="Background" Value="{StaticResource ChipAnomalyBackgroundBrush}" />
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding KindIsSignature}" Value="True">
+                                                                        <Setter Property="Background" Value="{StaticResource ChipSigBackgroundBrush}" />
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </Border.Style>
+                                                        <TextBlock Text="{Binding KindText}" VerticalAlignment="Center">
+                                                            <TextBlock.Style>
+                                                                <Style TargetType="TextBlock" BasedOn="{StaticResource ChipTextStyle}">
+                                                                    <Setter Property="Foreground" Value="{StaticResource AmberLightBrush}" />
+                                                                    <Style.Triggers>
+                                                                        <DataTrigger Binding="{Binding KindIsSignature}" Value="True">
+                                                                            <Setter Property="Style" Value="{StaticResource ChipSigTextStyle}" />
+                                                                        </DataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </TextBlock.Style>
+                                                        </TextBlock>
+                                                    </Border>
+                                                    <TextBlock Text="{Binding SeverityWord}"
+                                                               FontSize="11.5" FontWeight="Bold"
+                                                               Margin="7,0,0,0" VerticalAlignment="Center">
+                                                        <TextBlock.Style>
+                                                            <Style TargetType="TextBlock">
+                                                                <Setter Property="Foreground" Value="{StaticResource AmberLightBrush}" />
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding SeverityBrushKey}" Value="ProblemBrush">
+                                                                        <Setter Property="Foreground" Value="{StaticResource ProblemBrush}" />
+                                                                    </DataTrigger>
+                                                                    <DataTrigger Binding="{Binding SeverityBrushKey}" Value="HealthyBrush">
+                                                                        <Setter Property="Foreground" Value="{StaticResource HealthyBrush}" />
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </TextBlock.Style>
+                                                    </TextBlock>
+                                                </StackPanel>
+
+                                                <TextBlock Text="{Binding Title}"
+                                                           FontSize="13.5" FontWeight="Bold"
+                                                           TextWrapping="Wrap"
+                                                           Margin="0,4,0,3" />
+                                                <TextBlock Text="{Binding Body}"
+                                                           FontSize="13" TextWrapping="Wrap"
+                                                           Foreground="{StaticResource MutedTextBrush}" />
+                                                <TextBlock Text="{Binding LifecycleLine}"
+                                                           FontSize="11.5"
+                                                           Margin="0,3,0,0"
+                                                           Foreground="{StaticResource MutedTextBrush}" />
+
+                                                <!-- Dismiss (open episodes): wired to the engine's Dismiss. -->
+                                                <Button Content="Dismiss"
+                                                        Style="{StaticResource ChipActionButtonStyle}"
+                                                        HorizontalAlignment="Left"
+                                                        Margin="0,6,0,0"
+                                                        AutomationProperties.Name="Dismiss incident"
+                                                        Visibility="{Binding IsOpen, Converter={StaticResource BoolToVisibilityConverter}}"
+                                                        Click="DismissButton_Click" />
+                                            </StackPanel>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Border>
+                </Grid>
+
+                <!-- Two columns: exposure scan | Self-footprint. -->
+                <Grid Grid.Row="3">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="5*" />
+                        <ColumnDefinition Width="14" />
+                        <ColumnDefinition Width="4*" />
+                    </Grid.ColumnDefinitions>
+
+                    <!-- Exposure scan table. -->
+                    <Border Grid.Column="0"
+                            Background="{StaticResource CardBackgroundBrush}"
+                            BorderBrush="{StaticResource CardBorderBrush}"
+                            BorderThickness="1" CornerRadius="12"
+                            Padding="16,18"
+                            AutomationProperties.Name="Exposure scan">
+                        <StackPanel>
+                            <TextBlock Text="{x:Static loc:AdvancedViewCopy.ExposureHeading}"
+                                       FontSize="12" FontWeight="Bold"
+                                       Margin="0,0,0,12"
+                                       Foreground="{StaticResource MutedTextBrush}" />
+                            <TextBlock x:Name="NoExposuresNote"
+                                       Text="{x:Static loc:AdvancedViewCopy.NoExposuresNote}"
+                                       FontSize="12.5" Margin="0,4,0,4"
+                                       Visibility="Collapsed"
+                                       Foreground="{StaticResource MutedTextBrush}" />
+
+                            <!-- Header rule (fixed columns shared with the rows). -->
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="118" />
+                                    <ColumnDefinition Width="118" />
+                                    <ColumnDefinition Width="86" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Border Grid.Column="0" Padding="0,6,8,6"
+                                        BorderBrush="{StaticResource SubtleBorderBrush}" BorderThickness="0,0,0,1">
+                                    <TextBlock Text="Installed software" FontSize="11" FontWeight="Bold"
+                                               Foreground="{StaticResource MutedTextBrush}" />
+                                </Border>
+                                <Border Grid.Column="1" Padding="8,6"
+                                        BorderBrush="{StaticResource SubtleBorderBrush}" BorderThickness="0,0,0,1">
+                                    <TextBlock Text="Version" FontSize="11" FontWeight="Bold"
+                                               Foreground="{StaticResource MutedTextBrush}" />
+                                </Border>
+                                <Border Grid.Column="2" Padding="8,6"
+                                        BorderBrush="{StaticResource SubtleBorderBrush}" BorderThickness="0,0,0,1">
+                                    <TextBlock Text="Affected range" FontSize="11" FontWeight="Bold"
+                                               Foreground="{StaticResource MutedTextBrush}" />
+                                </Border>
+                                <Border Grid.Column="3" Padding="8,6"
+                                        BorderBrush="{StaticResource SubtleBorderBrush}" BorderThickness="0,0,0,1">
+                                    <TextBlock Text="State" FontSize="11" FontWeight="Bold"
+                                               Foreground="{StaticResource MutedTextBrush}" />
+                                </Border>
+                                <Border Grid.Column="4" Padding="8,6,0,6">
+                                    <TextBlock Text="Fix" FontSize="11" FontWeight="Bold"
+                                               Foreground="{StaticResource MutedTextBrush}" />
+                                </Border>
+                            </Grid>
+
+                            <ItemsControl x:Name="ExposuresList">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="118" />
+                                                <ColumnDefinition Width="118" />
+                                                <ColumnDefinition Width="86" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <Border Grid.Column="0" Padding="0,7,8,7"
+                                                    BorderBrush="{StaticResource CardBorderBrush}" BorderThickness="0,0,0,1">
+                                                <TextBlock Text="{Binding InstalledAs}"
+                                                           FontSize="12.5" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                            </Border>
+                                            <Border Grid.Column="1" Padding="8,7"
+                                                    BorderBrush="{StaticResource CardBorderBrush}" BorderThickness="0,0,0,1">
+                                                <TextBlock Text="{Binding Version}"
+                                                           FontFamily="Consolas, Cascadia Mono"
+                                                           FontSize="12.5" TextWrapping="Wrap" />
+                                            </Border>
+                                            <Border Grid.Column="2" Padding="8,7"
+                                                    BorderBrush="{StaticResource CardBorderBrush}" BorderThickness="0,0,0,1">
+                                                <TextBlock Text="{Binding AffectedRange}"
+                                                           FontSize="12.5" TextWrapping="Wrap"
+                                                           Foreground="{StaticResource MutedTextBrush}" />
+                                            </Border>
+                                            <Border Grid.Column="3" Padding="8,7"
+                                                    BorderBrush="{StaticResource CardBorderBrush}" BorderThickness="0,0,0,1">
+                                                <TextBlock Text="{Binding StateWord}"
+                                                           FontSize="12" FontWeight="Bold">
+                                                    <TextBlock.Style>
+                                                        <Style TargetType="TextBlock">
+                                                            <Setter Property="Foreground" Value="{StaticResource AmberLightBrush}" />
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding StateIsAffected}" Value="True">
+                                                                    <Setter Property="Foreground" Value="{StaticResource ProblemBrush}" />
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBlock.Style>
+                                                </TextBlock>
+                                            </Border>
+                                            <Border Grid.Column="4" Padding="8,7,0,7">
+                                                <TextBlock Text="{Binding FixAction}"
+                                                           FontSize="12.5" TextWrapping="Wrap" />
+                                            </Border>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Self-footprint: the dogfooding figures (user story 32). -->
+                    <Border Grid.Column="2"
+                            Background="{StaticResource CardBackgroundBrush}"
+                            BorderBrush="{StaticResource CardBorderBrush}"
+                            BorderThickness="1" CornerRadius="12"
+                            Padding="16,18"
+                            AutomationProperties.Name="Self-footprint">
+                        <StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+                                <TextBlock Text="{x:Static loc:AdvancedViewCopy.SelfFootprintHeading}"
+                                           FontSize="12" FontWeight="Bold"
+                                           Foreground="{StaticResource MutedTextBrush}" />
+                                <Border CornerRadius="10" Padding="8,1" Margin="8,0,0,0"
+                                        Background="{StaticResource ChipSelfBackgroundBrush}"
+                                        VerticalAlignment="Center">
+                                    <TextBlock Text="{x:Static loc:AdvancedViewCopy.ChipSelf}"
+                                               Style="{StaticResource ChipSelfTextStyle}" />
+                                </Border>
+                            </StackPanel>
+
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="12" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel x:Name="FootprintTodayPanel" Grid.Column="0" Visibility="Collapsed">
+                                    <TextBlock x:Name="FootprintTodayValueText"
+                                               FontSize="28" FontWeight="Bold" LineHeight="28" />
+                                    <TextBlock x:Name="FootprintTodayUnitText"
+                                               FontSize="11.5" FontWeight="Bold"
+                                               Margin="0,4,0,0"
+                                               Foreground="{StaticResource MutedTextBrush}" />
+                                </StackPanel>
+                                <StackPanel x:Name="FootprintTotalPanel" Grid.Column="2" Visibility="Collapsed">
+                                    <TextBlock x:Name="FootprintTotalValueText"
+                                               FontSize="28" FontWeight="Bold" LineHeight="28" />
+                                    <TextBlock x:Name="FootprintTotalUnitText"
+                                               FontSize="11.5" FontWeight="Bold"
+                                               Margin="0,4,0,0"
+                                               Foreground="{StaticResource MutedTextBrush}" />
+                                </StackPanel>
+                            </Grid>
+
+                            <TextBlock x:Name="NoFootprintNote"
+                                       Text="{x:Static loc:AdvancedViewCopy.NoFootprintNote}"
+                                       FontSize="12.5" Margin="0,10,0,0"
+                                       Visibility="Collapsed"
+                                       Foreground="{StaticResource MutedTextBrush}" />
+                            <TextBlock Text="{x:Static loc:AdvancedViewCopy.SelfFootprintNote}"
+                                       FontSize="12.5" TextWrapping="Wrap"
+                                       Margin="0,10,0,0"
+                                       Foreground="{StaticResource MutedTextBrush}" />
+                        </StackPanel>
+                    </Border>
+                </Grid>
+            </Grid>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

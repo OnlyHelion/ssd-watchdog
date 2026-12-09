@@ -1,6 +1,7 @@
 <Application x:Class="SsdWatchdog.App"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:loc="clr-namespace:SsdWatchdog"
              ShutdownMode="OnExplicitShutdown">
     <!--
         A1 dark skin (from prototype/ui-variations, design source of truth - never merged).
@@ -8,6 +9,11 @@
         placeholder), amber = attention (unused in the placeholder).
     -->
     <Application.Resources>
+        <!-- View converters (ticket #8): the dashboard's optional figures
+             hide themselves honestly rather than render empty gaps. -->
+        <loc:BoolToVisibilityConverter x:Key="BoolToVisibilityConverter" />
+        <loc:StringToVisibilityConverter x:Key="StringToVisibilityConverter" />
+
         <SolidColorBrush x:Key="WindowBackgroundBrush" Color="#0D1117" />
         <SolidColorBrush x:Key="CardBackgroundBrush" Color="#161B22" />
         <SolidColorBrush x:Key="CardBorderBrush" Color="#30363D" />
@@ -21,6 +27,40 @@
         <SolidColorBrush x:Key="AmberBrush" Color="#D29922" />
         <SolidColorBrush x:Key="AmberBorderBrush" Color="#66D29922" />
         <SolidColorBrush x:Key="ProblemBorderBrush" Color="#66F85149" />
+
+        <!-- Advanced view (ticket #8): the A1 palette's remaining semantic
+             hues, exact prototype hexes (all 57 prototype pairs pass WCAG AA;
+             tightest is the primary button at 4.63:1 - do not shift them).
+             Base hues fill/dot/bar; the light variants are text on tinted
+             chips (the chip tints are the prototype's rgba values as alpha
+             brushes over the card, compositing identically to the CSS). -->
+        <SolidColorBrush x:Key="AccentBlueBrush" Color="#58A6FF" />
+        <SolidColorBrush x:Key="AccentBlueLightBrush" Color="#79C0FF" />
+        <SolidColorBrush x:Key="HealthyLightBrush" Color="#56D364" />
+        <SolidColorBrush x:Key="AmberLightBrush" Color="#E3B341" />
+        <SolidColorBrush x:Key="SelfFootprintBrush" Color="#BC8CFF" />
+        <SolidColorBrush x:Key="SelfFootprintLightBrush" Color="#D2A8FF" />
+        <SolidColorBrush x:Key="TealBrush" Color="#2DD4BF" />
+        <SolidColorBrush x:Key="TealLightBrush" Color="#56D4C4" />
+        <SolidColorBrush x:Key="GreyBrush" Color="#8B949E" />
+        <SolidColorBrush x:Key="GreyLightBrush" Color="#ADBAC7" />
+        <SolidColorBrush x:Key="SubtleBorderBrush" Color="#444C56" />
+
+        <!-- Chip tints (rgba over the card #161B22, per the prototype). -->
+        <SolidColorBrush x:Key="ChipSigBackgroundBrush" Color="#2958A6FF" />
+        <SolidColorBrush x:Key="ChipAnomalyBackgroundBrush" Color="#29D29922" />
+        <SolidColorBrush x:Key="ChipAllowBackgroundBrush" Color="#298B949E" />
+        <SolidColorBrush x:Key="ChipSelfBackgroundBrush" Color="#29BC8CFF" />
+        <SolidColorBrush x:Key="ChipIdleBackgroundBrush" Color="#33D29922" />
+        <SolidColorBrush x:Key="ChipFixBackgroundBrush" Color="#243FB950" />
+
+        <!-- Live strip ("Writing now"): green tint over the page background. -->
+        <SolidColorBrush x:Key="LiveStripBackgroundBrush" Color="#1A3FB950" />
+        <SolidColorBrush x:Key="LiveStripBorderBrush" Color="#613FB950" />
+
+        <!-- Back-bar button tint (rgba(88,166,255,.12) / hover .22). -->
+        <SolidColorBrush x:Key="BackBarButtonBackgroundBrush" Color="#1F58A6FF" />
+        <SolidColorBrush x:Key="BackBarButtonHoverBackgroundBrush" Color="#3858A6FF" />
 
         <!-- Tray icon: green disc with a dark check (placeholder mark). -->
         <DrawingImage x:Key="TrayIconImage">
@@ -62,6 +102,135 @@
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
+        </Style>
+        <!-- Chip texts (the prototype's chip vocabulary): 11px/700 on the
+             tinted backgrounds above. WPF has no letter-spacing or
+             text-transform - noted deviation; the tints composite exactly
+             like the CSS because they are alpha over the same card. -->
+        <Style x:Key="ChipTextStyle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="FontWeight" Value="Bold" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style x:Key="ChipSigTextStyle" TargetType="TextBlock" BasedOn="{StaticResource ChipTextStyle}">
+            <Setter Property="Foreground" Value="{StaticResource AccentBlueLightBrush}" />
+        </Style>
+        <Style x:Key="ChipAnomalyTextStyle" TargetType="TextBlock" BasedOn="{StaticResource ChipTextStyle}">
+            <Setter Property="Foreground" Value="{StaticResource AmberLightBrush}" />
+        </Style>
+        <Style x:Key="ChipAllowTextStyle" TargetType="TextBlock" BasedOn="{StaticResource ChipTextStyle}">
+            <Setter Property="Foreground" Value="{StaticResource GreyLightBrush}" />
+        </Style>
+        <Style x:Key="ChipSelfTextStyle" TargetType="TextBlock" BasedOn="{StaticResource ChipTextStyle}">
+            <Setter Property="Foreground" Value="{StaticResource SelfFootprintLightBrush}" />
+        </Style>
+        <Style x:Key="ChipFixTextStyle" TargetType="TextBlock" BasedOn="{StaticResource ChipTextStyle}">
+            <Setter Property="Foreground" Value="{StaticResource HealthyLightBrush}" />
+        </Style>
+
+        <!-- Back-bar button (A1's "‹ Back to simple view"): blue-tinted,
+             13px/700, hover deepens the tint. -->
+        <Style x:Key="BackBarButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="{StaticResource BackBarButtonBackgroundBrush}" />
+            <Setter Property="Foreground" Value="{StaticResource AccentBlueLightBrush}" />
+            <Setter Property="BorderBrush" Value="{StaticResource AccentBlueBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="14,6" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="FontWeight" Value="Bold" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="8"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter Property="Background" Value="{StaticResource BackBarButtonHoverBackgroundBrush}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Dismiss action chip (A1's chip-fix vocabulary): green tint, as a
+             real button (the timeline's dismiss action, ticket #8). -->
+        <Style x:Key="ChipActionButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="{StaticResource ChipFixBackgroundBrush}" />
+            <Setter Property="Foreground" Value="{StaticResource HealthyLightBrush}" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="8,2" />
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="FontWeight" Value="Bold" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="{TemplateBinding Background}"
+                                CornerRadius="10"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter Property="Background" Value="#383FB950" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Dark ScrollBar (the dashboard scrolls; WPF's default Aero2
+             chrome is light - every surface the Advanced view shows needs an
+             explicit dark style or it leaks). Track = page background, thumb
+             = border grey, hover = subtle border grey. No arrow buttons (the
+             wheel/drag/thumb carry it - the prototype's page scroll too). -->
+        <Style TargetType="{x:Type ScrollBar}">
+            <Setter Property="Width" Value="12" />
+            <Setter Property="Background" Value="{StaticResource WindowBackgroundBrush}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="{x:Type ScrollBar}">
+                        <Grid Background="{TemplateBinding Background}">
+                            <Track x:Name="PART_Track" IsDirectionReversed="True">
+                                <Track.Thumb>
+                                    <Thumb>
+                                        <Thumb.Template>
+                                            <ControlTemplate TargetType="{x:Type Thumb}">
+                                                <Border x:Name="ThumbBorder"
+                                                        Background="{StaticResource CardBorderBrush}"
+                                                        CornerRadius="6"
+                                                        Margin="2,0" />
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="ThumbBorder" Property="Background" Value="{StaticResource SubtleBorderBrush}" />
+                                                    </Trigger>
+                                                    <Trigger Property="IsDragging" Value="True">
+                                                        <Setter TargetName="ThumbBorder" Property="Background" Value="{StaticResource SubtleBorderBrush}" />
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Thumb.Template>
+                                    </Thumb>
+                                </Track.Thumb>
+                            </Track>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <Trigger Property="Orientation" Value="Horizontal">
+                    <Setter Property="Width" Value="Auto" />
+                    <Setter Property="Height" Value="12" />
+                </Trigger>
+            </Style.Triggers>
         </Style>
     </Application.Resources>
 </Application>

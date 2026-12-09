@@ -18,7 +18,6 @@ public class SimpleViewPlaceholderTests
     [
         SimpleViewPlaceholder.BrandName,
         SimpleViewPlaceholder.BrandTagline,
-        SimpleViewPlaceholder.AdvancedNote,
         SimpleViewPlaceholder.FooterLine,
         // Ticket 9 copy: first-run offer + release-check notice.
         SsdWatchdog.Startup.FirstRunCopy.Heading,

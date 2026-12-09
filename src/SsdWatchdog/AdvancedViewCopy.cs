@@ -116,6 +116,15 @@ public static class AdvancedViewCopy
         _ => string.Empty,
     };
 
+    /// <summary>
+    /// The sparkline row's "now" figure: today's TB/day, in TB above 0.1 and
+    /// in GB below it (a 0.02 TB/day figure reads as noise; the honest unit
+    /// carries the value). Value and unit come back as a pair for the view.
+    /// </summary>
+    public static (string Value, string Unit) TbPerDayNow(double tbPerDay) => tbPerDay >= 0.1
+        ? (tbPerDay.ToString("0.0", CultureInfo.InvariantCulture), "TB/day now")
+        : ((tbPerDay * 1000).ToString("0.#", CultureInfo.InvariantCulture), "GB/day now");
+
     // ---------- sparkline geometry ----------
 
     /// <summary>
@@ -210,6 +219,19 @@ public static class AdvancedViewCopy
 
     /// <summary>Shown on a drive card when SMART could not be read this cycle.</summary>
     public const string WearUnavailableNote = "SMART could not be read for this drive.";
+
+    /// <summary>Shown on a drive card when SMART reports nothing numeric (no percentage, no totals).</summary>
+    public const string NoWearFiguresNote = "No wear figures reported for this drive.";
+
+    // ---------- empty states (honest notes while data is still gathering) ----------
+
+    public const string NoWritersNote = "No writers recorded in the last 24 hours.";
+    public const string NoIncidentsNote = "No incidents yet - your drives are quiet.";
+    public const string NoExposuresNote = "No exposure findings so far.";
+    public const string NoFootprintNote = "The watchdog has not measured its own footprint yet.";
+
+    /// <summary>The ring sub-label when the drive has a percentage but no curated TBW rating.</summary>
+    public const string RatedEnduranceSubLabel = "of rated endurance";
 
     // ---------- leaderboard figures ----------
 
@@ -360,6 +382,10 @@ public static class AdvancedViewCopy
     // ---------- panel headings and chips (the prototype's exact strings) ----------
 
     public const string LiveStripLabel = "WRITING NOW";
+
+    /// <summary>The dashboard header's sub-line prefix: "HISTORY & WEAR · &lt;generated&gt;".</summary>
+    public const string HistoryWearSubLabel = "HISTORY & WEAR";
+
     public const string TopWritersHeading = "Top writers today · Runaway writers watch";
     public const string TimelineHeading = "Incident timeline";
     public const string ExposureHeading = "Exposure scan";

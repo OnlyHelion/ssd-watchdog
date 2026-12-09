@@ -1,17 +1,20 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Windows;
-using System.Windows.Media;
+using SsdWatchdog.Config;
 using SsdWatchdog.Detection;
 using SsdWatchdog.Updates;
 
 namespace SsdWatchdog;
 
 /// <summary>
-/// The main window: Simple view with real per-drive status and an Advanced
-/// toggle. <see cref="UpdateFromResult"/> is fed by the monitor loop (via the
-/// UI dispatcher) as detection results arrive - the view is a thin, dumb
-/// projection of engine output.
+/// The main window: the two-tier information design (ticket #8). The Simple
+/// view is the default plain-language per-drive list; the Advanced view is
+/// the A1 dashboard (<see cref="AdvancedDashboard"/>), revealed by the ghost
+/// toggle and persisted across restarts via the config file's view section.
+/// <see cref="UpdateFromResult"/> is fed by the monitor loop (via the UI
+/// dispatcher) as snapshots arrive - both panels are projected from every
+/// result, so the round trip returns to the SAME Simple view.
 ///
 /// Closing the window hides it - the watchdog lives in the tray and keeps
 /// watching. Only <see cref="RequestExit"/> (wired to the tray menu's Exit)
@@ -19,27 +22,58 @@ namespace SsdWatchdog;
 /// </summary>
 public partial class MainWindow : Window
 {
+    /// <summary>The Simple view's window size.</summary>
+    private static readonly Size SimpleViewSize = new(780, 540);
+
+    /// <summary>The Advanced view's window size (the A1 dashboard is wide).</summary>
+    private static readonly Size AdvancedViewSize = new(1180, 780);
+
     private bool _allowClose;
     private string? _updateReleaseUrl;
+    private bool _updateNoticeShown;
+    private UiSnapshot? _lastSnapshot;
 
     public MainWindow()
     {
         InitializeComponent();
         Closing += OnClosing;
+        Dashboard.DismissRequested += (_, incidentId) => DismissIncident?.Invoke(incidentId);
+        Dashboard.BackRequested += (_, _) => ShowSimpleView(persist: true);
     }
 
     /// <summary>
-    /// Projects one DetectionResult onto the Simple view: verdict line,
-    /// per-drive rows, named problems and early warnings (ticket #4), the
-    /// Self-footprint footer (ticket #6), and the honest note while data is
-    /// still gathering (or when drive activity cannot be read at all).
+    /// The view the window opens in (set by the App from the config file
+    /// before the window is shown; the choice persists across restarts).
     /// </summary>
-    /// <param name="selfFootprintTodayBytes">
-    /// Bytes this app has written since local midnight; null while the meter
-    /// is not measuring (the footer hides itself rather than show a fake zero).
-    /// </param>
-    public void UpdateFromResult(DetectionResult result, bool driveSignalHealthy, long? selfFootprintTodayBytes = null)
+    public ViewMode InitialViewMode
     {
+        set => ApplyViewMode(value, persist: false);
+    }
+
+    /// <summary>
+    /// The Signature-note resolver for the timeline's Signature titles (the
+    /// App builds it from the curated feed).
+    /// </summary>
+    public Func<string?, string?>? SignatureNoteResolver
+    {
+        set => Dashboard.SetSignatureNoteResolver(value ?? (_ => null));
+    }
+
+    /// <summary>Raised when the user dismisses an incident (the row's id); the App owns the engine.</summary>
+    public event Action<string>? DismissIncident;
+
+    /// <summary>
+    /// Projects one snapshot onto both views: the Simple view's verdict
+    /// line, per-drive rows, named problems, early warnings, Self-footprint
+    /// footer, and the honest gathering notes; and the Advanced dashboard's
+    /// panels. The Simple view is never rebuilt from scratch on toggle - it
+    /// is simply re-shown with the latest figures.
+    /// </summary>
+    public void UpdateFromResult(UiSnapshot snapshot)
+    {
+        _lastSnapshot = snapshot;
+        DetectionResult result = snapshot.Result;
+
         var affected = result.DriveStatuses
             .Where(s => s.State != DriveState.Healthy)
             .Select(s => s.Drive)
@@ -47,12 +81,12 @@ public partial class MainWindow : Window
 
         // Red when a signature-confirmed problem affects a drive; amber for
         // generic anomalies (ticket #4: red is reserved).
-        var hasKnownProblem = result.DriveStatuses.Any(s => s.State == DriveState.KnownProblem);
+        bool hasKnownProblem = result.DriveStatuses.Any(s => s.State == DriveState.KnownProblem);
 
         VerdictText.Text = affected.Count == 0
             ? SimpleViewCopy.AllClearVerdict
             : SimpleViewCopy.ProblemVerdict(affected);
-        VerdictDot.Fill = (Brush)FindResource(affected.Count == 0
+        VerdictDot.Fill = (System.Windows.Media.Brush)FindResource(affected.Count == 0
             ? "HealthyBrush"
             : hasKnownProblem ? "ProblemBrush" : "AmberBrush");
 
@@ -98,13 +132,13 @@ public partial class MainWindow : Window
 
         bool hasRows = result.DriveStatuses.Count > 0;
         DriveNote.Visibility = hasRows ? Visibility.Collapsed : Visibility.Visible;
-        DriveNote.Text = driveSignalHealthy
+        DriveNote.Text = snapshot.DriveSignalHealthy
             ? SimpleViewCopy.GatheringNote
             : SimpleViewCopy.UnavailableNote;
 
         // Self-footprint footer (ticket #6): the plain-language figure once
         // the meter measures, hidden until then.
-        if (selfFootprintTodayBytes is long footprintBytes)
+        if (snapshot.SelfFootprintTodayBytes is long footprintBytes)
         {
             SelfFootprintText.Text = SimpleViewCopy.SelfFootprintLine(footprintBytes);
             SelfFootprintText.Visibility = Visibility.Visible;
@@ -113,7 +147,16 @@ public partial class MainWindow : Window
         {
             SelfFootprintText.Visibility = Visibility.Collapsed;
         }
+
+        // The Advanced dashboard (ticket #8): same snapshot, technical figures.
+        Dashboard.Update(snapshot);
     }
+
+    /// <summary>
+    /// Refreshes the dashboard's timeline from fresh episodes (the App calls
+    /// this right after an engine dismissal; the next tick would show it too).
+    /// </summary>
+    public void UpdateTimeline(IReadOnlyList<IncidentEpisode> timeline) => Dashboard.UpdateTimeline(timeline);
 
     /// <summary>Really close the app (tray menu Exit).</summary>
     public void RequestExit()
@@ -132,36 +175,102 @@ public partial class MainWindow : Window
         }
     }
 
-    private void AdvancedToggleButton_Click(object sender, RoutedEventArgs e)
+    private void AdvancedToggleButton_Click(object sender, RoutedEventArgs e) => ShowAdvancedView(persist: true);
+
+    // ---------- view toggle (ticket #8) ----------
+
+    /// <summary>
+    /// Shows the Advanced dashboard. <paramref name="persist"/> saves the
+    /// choice to the config file (user toggles persist; the startup
+    /// application of the saved choice does not rewrite the file).
+    /// </summary>
+    private void ShowAdvancedView(bool persist)
     {
-        bool showAdvanced = SimplePanel.Visibility == Visibility.Visible;
-        SimplePanel.Visibility = showAdvanced ? Visibility.Collapsed : Visibility.Visible;
-        AdvancedPanel.Visibility = showAdvanced ? Visibility.Visible : Visibility.Collapsed;
-        AdvancedToggleButton.Content = showAdvanced ? "Simple" : "Advanced";
+        ApplyViewMode(ViewMode.Advanced, persist);
+    }
+
+    private void ShowSimpleView(bool persist)
+    {
+        ApplyViewMode(ViewMode.Simple, persist);
+    }
+
+    private void ApplyViewMode(ViewMode mode, bool persist)
+    {
+        bool advanced = mode == ViewMode.Advanced;
+
+        // Simple-view chrome hides in the Advanced view: the dashboard
+        // carries its own backbar, header, and Self-footprint panel.
+        HeaderView.Visibility = advanced ? Visibility.Collapsed : Visibility.Visible;
+        VerdictCard.Visibility = advanced ? Visibility.Collapsed : Visibility.Visible;
+        UpdateNoticePanel.Visibility = advanced || !_updateNoticeShown ? Visibility.Collapsed : Visibility.Visible;
+        FooterPanel.Visibility = advanced ? Visibility.Collapsed : Visibility.Visible;
+
+        SimplePanel.Visibility = advanced ? Visibility.Collapsed : Visibility.Visible;
+        AdvancedDashboardHost.Visibility = advanced ? Visibility.Visible : Visibility.Collapsed;
+
+        // The round trip returns to the SAME Simple view: both panels are
+        // fed every tick, so re-showing needs no rebuild - but refresh the
+        // dashboard from the latest snapshot in case a toggle happened
+        // between ticks.
+        if (advanced && _lastSnapshot is { } snapshot)
+        {
+            Dashboard.Update(snapshot);
+        }
+
+        ResizeForView(advanced);
+
+        if (persist)
+        {
+            ConfigFile.SaveViewMode(mode);
+        }
+    }
+
+    /// <summary>
+    /// Resizes the window for the view: the A1 dashboard is wide, the Simple
+    /// view compact. Clamped to the work area so small screens still fit.
+    /// </summary>
+    private void ResizeForView(bool advanced)
+    {
+        Size target = advanced ? AdvancedViewSize : SimpleViewSize;
+        Rect workArea = SystemParameters.WorkArea;
+
+        Width = Math.Min(target.Width, Math.Max(workArea.Width - 40, MinWidth));
+        Height = Math.Min(target.Height, Math.Max(workArea.Height - 40, MinHeight));
     }
 
     /// <summary>
     /// Show the "new version available" notice (ticket 9). The spec allows a
     /// notice only - never an update action - so the button opens the release
-    /// page in the browser and nothing else happens.
+    /// page in the browser and nothing else happens. The notice belongs to
+    /// the Simple view's chrome; in the Advanced view it waits until the
+    /// round trip back.
     /// </summary>
     public void ShowUpdateNotice(string? version, string? releaseUrl)
     {
         _updateReleaseUrl = releaseUrl;
+        _updateNoticeShown = true;
         UpdateNoticeText.Text = string.Format(UpdateCopy.AvailableFormat, version);
         UpdateNoticeButton.Visibility = string.IsNullOrEmpty(releaseUrl)
             ? Visibility.Collapsed
             : Visibility.Visible;
-        UpdateNoticePanel.Visibility = Visibility.Visible;
+        ApplyUpdateNoticeVisibility();
     }
 
     /// <summary>Result of an explicit "Check for updates": already the latest.</summary>
     public void ShowUpToDateNotice()
     {
         _updateReleaseUrl = null;
+        _updateNoticeShown = true;
         UpdateNoticeText.Text = UpdateCopy.UpToDate;
         UpdateNoticeButton.Visibility = Visibility.Collapsed;
-        UpdateNoticePanel.Visibility = Visibility.Visible;
+        ApplyUpdateNoticeVisibility();
+    }
+
+    private void ApplyUpdateNoticeVisibility()
+    {
+        bool simpleViewShown = SimplePanel.Visibility == Visibility.Visible;
+        UpdateNoticePanel.Visibility =
+            _updateNoticeShown && simpleViewShown ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void UpdateNoticeButton_Click(object sender, RoutedEventArgs e)

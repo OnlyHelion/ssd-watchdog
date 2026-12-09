@@ -10,15 +10,16 @@
         ShowInTaskbar="False"
         Background="{StaticResource WindowBackgroundBrush}"
         Foreground="{StaticResource PrimaryTextBrush}"
-        FontFamily="Segoe UI" FontSize="14">
+        FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="14">
     <!--
-        Simple view (ticket 3): real per-drive status, echoing the S2 variant
-        on the A1 dark skin from prototype/ui-variations: verdict up top, one
-        card per drive (dot + letter + status word + plain headline), calm
-        plain-language footer. Copy comes from the tested copy seams
-        (SimpleViewCopy / SimpleViewPlaceholder) so UI and tests share one
-        source of truth. Semantic colours: green = healthy, amber = anomaly
-        (red is reserved for signature-confirmed problems, ticket #4).
+        Two-tier information design (ticket #8): the Simple view (default) is
+        the plain-language per-drive list below; the Advanced view is the A1
+        dashboard (AdvancedDashboard), revealed by the ghost toggle and
+        persisted across restarts via the config file's view section. Both
+        panels are fed by every DetectionResult, so the round trip returns to
+        the SAME Simple view - nothing is rebuilt from scratch on toggle.
+        Semantic colours: green = healthy, amber = anomaly (red is reserved
+        for signature-confirmed problems, ticket #4).
     -->
     <Grid Margin="28,24,28,20">
         <Grid.RowDefinitions>
@@ -29,8 +30,9 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <!-- Header: brand + Advanced toggle -->
-        <Grid Grid.Row="0" Margin="0,0,0,16">
+        <!-- Header: brand + Advanced toggle (Simple view only - the
+             Advanced dashboard carries its own backbar). -->
+        <Grid x:Name="HeaderView" Grid.Row="0" Margin="0,0,0,16">
             <StackPanel HorizontalAlignment="Left">
                 <TextBlock Text="{x:Static loc:SimpleViewPlaceholder.BrandName}"
                            FontSize="17" FontWeight="Bold" />
@@ -39,15 +41,17 @@
                            Foreground="{StaticResource MutedTextBrush}" />
             </StackPanel>
             <Button x:Name="AdvancedToggleButton"
-                    Content="Advanced"
+                    Content="Advanced view"
                     Style="{StaticResource GhostToggleStyle}"
                     HorizontalAlignment="Right"
                     VerticalAlignment="Top"
+                    AutomationProperties.Name="Advanced view"
+                    AutomationProperties.HelpText="Show the full dashboard with all technical details"
                     Click="AdvancedToggleButton_Click" />
         </Grid>
 
         <!-- Verdict card: status dot + one-line verdict (updated live) -->
-        <Border Grid.Row="1"
+        <Border x:Name="VerdictCard" Grid.Row="1"
                 Background="{StaticResource CardBackgroundBrush}"
                 BorderBrush="{StaticResource CardBorderBrush}"
                 BorderThickness="1" CornerRadius="12"
@@ -83,7 +87,10 @@
             </StackPanel>
         </Border>
 
-        <!-- Content: Simple panel (drive rows) / Advanced panel (later ticket) -->
+        <!-- Content: the Simple panel (drive rows) and the Advanced
+             dashboard (ticket #8) share this cell; exactly one is visible.
+             Both are fed by every result, so toggling never rebuilds the
+             Simple view's state. -->
         <Grid Grid.Row="3">
             <StackPanel x:Name="SimplePanel" VerticalAlignment="Top">
                 <ItemsControl x:Name="DriveList">
@@ -251,23 +258,19 @@
                     </ItemsControl>
                 </StackPanel>
             </StackPanel>
-            <Border x:Name="AdvancedPanel"
+            <Border x:Name="AdvancedDashboardHost"
                     Visibility="Collapsed"
-                    VerticalAlignment="Top"
-                    Background="{StaticResource CardBackgroundBrush}"
-                    BorderBrush="{StaticResource CardBorderBrush}"
-                    BorderThickness="1" CornerRadius="12"
-                    Padding="16,14">
-                <TextBlock Text="{x:Static loc:SimpleViewPlaceholder.AdvancedNote}"
-                           TextWrapping="Wrap"
-                           Foreground="{StaticResource MutedTextBrush}" />
+                    HorizontalAlignment="Stretch"
+                    VerticalAlignment="Stretch">
+                <loc:AdvancedDashboard x:Name="Dashboard" />
             </Border>
         </Grid>
 
         <!-- Footer: the app's own footprint in plain language (ticket #6,
              user story 31 - hidden until the meter has a real figure) plus
-             the standing privacy stance. -->
-        <StackPanel Grid.Row="4" Margin="0,18,0,0">
+             the standing privacy stance. Simple view only - the Advanced
+             dashboard carries its own Self-footprint panel. -->
+        <StackPanel x:Name="FooterPanel" Grid.Row="4" Margin="0,18,0,0">
             <TextBlock x:Name="SelfFootprintText"
                        Visibility="Collapsed"
                        FontSize="12.5"
