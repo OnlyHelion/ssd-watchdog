@@ -81,8 +81,62 @@ public class ProcessWriteTotalsTests
 
         // The surviving chunk integrates the whole gap at the observed rate -
         // the engine's documented integration (rate x interval since the
-        // process was last seen): 25 h + the last tick's 10 s step.
+        // process was last seen): 25 h + the last tick's 10 s step. The
+        // process was present in the PREVIOUS batch, so the integration is
+        // legitimate (the previous-batch guard only fires on absence).
         double gapSeconds = TimeSpan.FromHours(25).TotalSeconds + 10;
         Assert.Equal(10_000_000 * gapSeconds, chrome.WriteBytes, precision: 6);
+    }
+
+    // ---------- bursty writers + instance churn (code-review finding 1) ----------
+
+    [Fact]
+    public void AlternatingBurstRateIntegratesTheTrueTotal()
+    {
+        // A bursty writer: 100 MB/s for one 10 s tick, idle for the next, and
+        // so on. PDH's interval average captures each burst exactly (verified
+        // against a throwaway PDH probe: rate x interval == actual bytes), so
+        // the true total is the sum of the burst ticks. REGRESSION LOCK: this
+        // passes on the current formula - it pins the burst behaviour the
+        // review question was about (no burst may be lost or inflated).
+        var h = new EngineHarness();
+        var burst = new ProcessWriteRate[] { new("bursty.exe", 100_000_000) };
+        var quiet = new ProcessWriteRate[] { new("bursty.exe", 0) };
+
+        h.Tick(burst); // primes the sample time (no chunk)
+        for (var i = 0; i < 5; i++)
+        {
+            h.Tick(burst); // +1 GB
+            h.Tick(quiet); // +0
+        }
+
+        var totals = h.Engine.ProcessWriteTotals();
+        var entry = Assert.Single(totals);
+        Assert.Equal("bursty.exe", entry.ProcessName);
+        Assert.Equal(5_000_000_000, entry.WriteBytes, precision: 3); // 5 bursts x 100 MB/s x 10 s
+    }
+
+    [Fact]
+    public void AProcessReappearingAfterAGapIsPrimedNotIntegratedAtTheStaleBaseline()
+    {
+        // Instance churn (code-review finding 1): a process vanishes from the
+        // batches for a while (a new "#N" instance, a restart, a sampler
+        // hiccup) and reappears. The reappearing counter's first read is 0 -
+        // the churn interval is already lost at the sampler level - so
+        // multiplying the STALE baseline (last seen before the gap) by the
+        // current rate would mis-attribute the whole gap to the reappearing
+        // instance. The reappear tick must only prime the sample time.
+        var h = new EngineHarness();
+        var burst = new ProcessWriteRate[] { new("bursty.exe", 100_000_000) };
+
+        h.Tick(burst); // primes
+        h.Tick(burst); // chunk: 100 MB/s x 10 s = 1 GB
+
+        h.RunTicks(3); // the process is absent from three batches
+        h.Tick(burst); // reappears: primes only - the gap is NOT integrated
+
+        var totals = h.Engine.ProcessWriteTotals();
+        var entry = Assert.Single(totals);
+        Assert.Equal(1_000_000_000, entry.WriteBytes, precision: 3); // only the pre-gap chunk
     }
 }

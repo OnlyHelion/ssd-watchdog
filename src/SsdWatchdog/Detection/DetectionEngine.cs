@@ -43,6 +43,16 @@ using SsdWatchdog.Smart;
 ///     (exactly one notification per incident, across restarts), re-fires
 ///     while open update last-seen without re-notifying, dismissal is
 ///     terminal, and <see cref="IncidentTimeline"/> exposes the history.
+///
+/// Code-review fixes (branch fix/code-review):
+///   - Budget integration guards on previous-batch membership: a process
+///     reappearing after absence is primed, not integrated at a stale
+///     baseline (PDH instance churn loses the interval at the sampler level
+///     anyway - the contract lives in <see cref="ProcessWriteRate"/>).
+///   - A per-process sustained rule names each above-threshold idle writer
+///     itself when no drive-level episode covers it, and a drive episode's
+///     Signature search considers every candidate writer - a Signature'd
+///     writer below the top writer is still named.
 /// </summary>
 public sealed class DetectionEngine
 {
@@ -76,11 +86,26 @@ public sealed class DetectionEngine
     /// <summary>Drive -> when its sustained idle-write window started.</summary>
     private readonly Dictionary<string, DateTimeOffset> _sustaining = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// Process -> when its PER-PROCESS sustained idle-write window started
+    /// (code-review finding 2): the drive-level rule names the top writer of a
+    /// drive episode and drives the drive's status; this rule names each
+    /// above-threshold writer itself when no drive episode covers it.
+    /// </summary>
+    private readonly Dictionary<string, DateTimeOffset> _sustainingProcesses = new(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>Process -> highest write rate seen during the current sustained episode.</summary>
     private readonly Dictionary<string, double> _writerCandidates = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Process -> when it was last observed (for budget interval integration).</summary>
     private readonly Dictionary<string, DateTimeOffset> _lastProcessSample = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Process names observed in the PREVIOUS batch - the budget integration
+    /// guard (code-review finding 1): a process reappearing after absence is
+    /// primed, not integrated at a stale baseline (see <see cref="RaiseDailyBudgets"/>).
+    /// </summary>
+    private readonly HashSet<string> _previousBatchProcesses = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Process -> accumulated write chunks (time, bytes) inside the rolling 24 h window.</summary>
     private readonly Dictionary<string, List<(DateTimeOffset Time, double Bytes)>> _budgetChunks = new(StringComparer.OrdinalIgnoreCase);
@@ -287,6 +312,7 @@ public sealed class DetectionEngine
         var raised = new List<Incident>();
         var alerts = new List<AnomalyAlert>();
         RaiseSustainedIdleWrites(batch, now, threshold, raised, alerts);
+        RaiseSustainedIdleWritesPerProcess(batch, now, threshold, raised, alerts);
         RaiseDailyBudgets(batch, now, raised, alerts);
 
         var statuses = BuildDriveStatuses(batch);
@@ -467,7 +493,8 @@ public sealed class DetectionEngine
                 alerts,
                 genericId: $"sustained-idle-write:{d.Drive}",
                 genericKind: IncidentKind.SustainedIdleWrite,
-                genericSubject: d.Drive);
+                genericSubject: d.Drive,
+                episodeWriters: CandidateWritersByRate());
         }
 
         // Drives that stopped appearing in observations lose their window.
@@ -485,6 +512,15 @@ public sealed class DetectionEngine
     /// (rate at sample time x interval since the process was last seen) and
     /// raise an incident when the total strictly exceeds the budget. Runs
     /// regardless of idle state - the budget is an absolute allowance.
+    ///
+    /// Previous-batch membership guard (code-review finding 1): only a process
+    /// present in the PREVIOUS batch integrates. A process reappearing after
+    /// absence gets prime-only treatment - the per-process PDH counters are
+    /// instance-scoped, a churned instance's first read is 0 (the churn
+    /// interval is already lost at the sampler level), and multiplying the
+    /// stale pre-gap baseline by the current rate would mis-attribute the
+    /// whole gap to the reappearing instance. The interval contract lives in
+    /// <see cref="ProcessWriteRate"/>.
     /// </summary>
     private void RaiseDailyBudgets(
         ObservationBatch batch,
@@ -498,7 +534,8 @@ public sealed class DetectionEngine
         {
             var chunks = _budgetChunks.TryGetValue(p.ProcessName, out var existing) ? existing : [];
 
-            if (_lastProcessSample.TryGetValue(p.ProcessName, out var lastTime))
+            if (_previousBatchProcesses.Contains(p.ProcessName)
+                && _lastProcessSample.TryGetValue(p.ProcessName, out var lastTime))
             {
                 var interval = now - lastTime;
                 if (interval > TimeSpan.Zero && p.BytesPerSecond > 0)
@@ -533,13 +570,127 @@ public sealed class DetectionEngine
                     genericSubject: p.ProcessName);
             }
         }
+
+        // Snapshot the batch membership for the next tick's guard.
+        _previousBatchProcesses.Clear();
+        foreach (var p in batch.Processes)
+        {
+            _previousBatchProcesses.Add(p.ProcessName);
+        }
+    }
+
+    /// <summary>
+    /// Per-process sustained idle write (code-review finding 2): the drive-level
+    /// rule names the TOP writer of a drive episode and drives the drive's
+    /// status; this rule names each writer that is itself above the threshold
+    /// while the PC is idle - so a culprit is named even when no drive episode
+    /// fires for it (writes landing on an unmapped device, or the process and
+    /// drive counters disagreeing). v1 has no per-process drive attribution:
+    /// the episode's drive stays null. A writer an active drive-level episode
+    /// already names is skipped - exactly one notification per condition.
+    /// </summary>
+    private void RaiseSustainedIdleWritesPerProcess(
+        ObservationBatch batch,
+        DateTimeOffset now,
+        double threshold,
+        List<Incident> raised,
+        List<AnomalyAlert> alerts)
+    {
+        var observed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var p in batch.Processes)
+        {
+            observed.Add(p.ProcessName);
+
+            if (IsAllowlisted(p))
+            {
+                // Ticket #7's suppression covers this rule too: never named,
+                // never notified.
+                _sustainingProcesses.Remove(p.ProcessName);
+                continue;
+            }
+
+            if (!batch.IsIdle || p.BytesPerSecond < threshold)
+            {
+                // Not idle, or writing normally: the window resets.
+                _sustainingProcesses.Remove(p.ProcessName);
+                continue;
+            }
+
+            if (!_sustainingProcesses.TryGetValue(p.ProcessName, out var since))
+            {
+                _sustainingProcesses[p.ProcessName] = now;
+                continue;
+            }
+
+            if (now - since < _config.SustainedIdleWriteDuration)
+            {
+                continue;
+            }
+
+            // Sustained long enough: fire, then reset - a re-fire needs a fresh
+            // sustained episode, and an active incident blocks duplicates.
+            _sustainingProcesses.Remove(p.ProcessName);
+
+            if (NamedByActiveDriveEpisode(p.ProcessName))
+            {
+                // The drive-level episode already named this writer and
+                // notified it (the drive rule runs first in the same tick); a
+                // second, process-scoped episode for the same condition would
+                // double-notify.
+                continue;
+            }
+
+            RaiseIncidentForEpisode(
+                p.ProcessName,
+                drive: null,
+                batch,
+                now,
+                raised,
+                alerts,
+                genericId: $"sustained-idle-write:{p.ProcessName}",
+                genericKind: IncidentKind.SustainedIdleWrite,
+                genericSubject: p.ProcessName);
+        }
+
+        // Processes that stopped appearing in observations lose their window.
+        foreach (var process in _sustainingProcesses.Keys.ToList())
+        {
+            if (!observed.Contains(process))
+            {
+                _sustainingProcesses.Remove(process);
+            }
+        }
+    }
+
+    /// <summary>
+    /// True when an ACTIVE drive-level sustained episode already names this
+    /// writer as its top writer (the drive rule raises first within the same
+    /// tick, so a same-tick fire is visible here).
+    /// </summary>
+    private bool NamedByActiveDriveEpisode(string processName)
+    {
+        lock (_lifecycleGate)
+        {
+            return _activeIncidents.Values.Any(i =>
+                i.Kind == IncidentKind.SustainedIdleWrite
+                && i.Drive is not null
+                && string.Equals(i.TopWriterProcess, processName, StringComparison.OrdinalIgnoreCase));
+        }
     }
 
     /// <summary>
     /// Raise the incident for one runaway episode: named (Signature-confirmed)
-    /// when the writer matches a Signature, generic otherwise. The named
-    /// incident replaces the generic one for the episode - exactly one
-    /// notification per incident, no duplicate alerts.
+    /// when a writer of the episode matches a Signature, generic otherwise.
+    /// The named incident replaces the generic one for the episode - exactly
+    /// one notification per incident, no duplicate alerts.
+    ///
+    /// <paramref name="episodeWriters"/> (code-review finding 2): the writers
+    /// the Signature search considers, in preference order. Drive episodes
+    /// pass every candidate writer (biggest first) - a Signature'd writer
+    /// BELOW the top writer is still named. Per-process episodes (budget,
+    /// sustained process) pass null: the episode is about the one writer it
+    /// names, and an unrelated candidate must not hijack it.
     /// </summary>
     private void RaiseIncidentForEpisode(
         string topWriter,
@@ -550,14 +701,15 @@ public sealed class DetectionEngine
         List<AnomalyAlert> alerts,
         string genericId,
         IncidentKind genericKind,
-        string genericSubject)
+        string genericSubject,
+        IReadOnlyList<string>? episodeWriters = null)
     {
         // One atomic lifecycle section: raising the incident and registering
         // its Signature match cannot interleave with a UI-thread dismissal
         // (a dismissed incident must never leave its named match behind).
         lock (_lifecycleGate)
         {
-            var match = FindSignatureMatch(topWriter, drive, batch);
+            var match = FindSignatureMatchForEpisode(topWriter, drive, batch, episodeWriters);
             if (match is not null)
             {
                 var incident = RaiseIncident(
@@ -589,9 +741,40 @@ public sealed class DetectionEngine
     }
 
     /// <summary>
-    /// The first Signature (in feed order) whose watched process matches the
-    /// episode's writer - plus artifact evidence when the Signature requires
-    /// it (shared-host writers like a browser).
+    /// The episode's Signature match: each writer of the episode in turn
+    /// (preference order), the first Signature that matches it wins (feed
+    /// order within a writer, plus artifact evidence when the Signature
+    /// requires it - shared-host writers like a browser). Null
+    /// <paramref name="episodeWriters"/> means the episode is about
+    /// <paramref name="topWriter"/> alone.
+    /// </summary>
+    private SignatureMatch? FindSignatureMatchForEpisode(
+        string topWriter,
+        string? drive,
+        ObservationBatch batch,
+        IReadOnlyList<string>? episodeWriters)
+    {
+        if (episodeWriters is null)
+        {
+            return FindSignatureMatch(topWriter, drive, batch);
+        }
+
+        foreach (var candidate in episodeWriters)
+        {
+            var match = FindSignatureMatch(candidate, drive, batch);
+            if (match is not null)
+            {
+                return match;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// The first Signature (in feed order) whose watched process matches
+    /// <paramref name="observedProcess"/> - plus artifact evidence when the
+    /// Signature requires it (shared-host writers like a browser).
     /// </summary>
     private SignatureMatch? FindSignatureMatch(string observedProcess, string? drive, ObservationBatch batch)
     {
@@ -686,6 +869,26 @@ public sealed class DetectionEngine
             .Select(kv => kv.Key)
             .OrderBy(k => k, StringComparer.OrdinalIgnoreCase)
             .First();
+    }
+
+    /// <summary>
+    /// The episode's writer candidates, biggest observed rate first (ties
+    /// alphabetical, like <see cref="PickTopWriter"/>) - the preference order
+    /// the drive episode's Signature search considers them in (code-review
+    /// finding 2: a Signature'd writer below the top writer is still named).
+    /// </summary>
+    private List<string> CandidateWritersByRate()
+    {
+        if (_writerCandidates.Count == 0)
+        {
+            return [];
+        }
+
+        return _writerCandidates
+            .OrderByDescending(kv => kv.Value)
+            .ThenBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase)
+            .Select(kv => kv.Key)
+            .ToList();
     }
 
     private List<DriveStatus> BuildDriveStatuses(ObservationBatch batch)

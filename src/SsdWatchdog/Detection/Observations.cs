@@ -1,6 +1,22 @@
 namespace SsdWatchdog.Detection;
 
-/// <summary>One process's observed write rate at the current sample time.</summary>
+/// <summary>
+/// One process's observed write rate at the current sample time. The rate is
+/// the counter's interval average over the sampler's interval ending at this
+/// sample (PDH semantics: a burst inside the interval is captured exactly -
+/// rate x interval == bytes written; probe-verified).
+///
+/// Integration contract (code-review finding 1): the engine accumulates a
+/// process's writes as rate x time-since-its-last-observation, but only while
+/// the process is present in CONSECUTIVE batches. A process reappearing after
+/// absence is primed, not integrated: per-process PDH counters are
+/// instance-scoped, and a churned instance's first read is 0 - the churn
+/// interval is lost at the sampler level, and integrating a stale pre-gap
+/// baseline would mis-attribute the whole gap to the reappearing instance.
+/// One interval is therefore lost per churn event (accepted v1 behaviour;
+/// PID validation via the "ID Process" counter is the follow-up candidate,
+/// and v2's ETW tier supersedes it).
+/// </summary>
 /// <param name="ProcessName">Process instance name as reported by the counter (e.g. "chrome").</param>
 /// <param name="BytesPerSecond">Observed write bytes per second.</param>
 /// <param name="ImagePath">
