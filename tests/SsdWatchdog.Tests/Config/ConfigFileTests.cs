@@ -52,13 +52,17 @@ public class ConfigFileTests : IDisposable
         Assert.Contains("\"idleRateMBPerSecond\": 1", json);
         Assert.Contains("\"idleDurationMinutes\": 10", json);
         Assert.Contains("\"budgetGBPerDay\": 100", json);
-        Assert.Contains("\"allowlist\": []", json);
+        // DELIBERATE UPDATE (code-review finding 3): the default now seeds one
+        // conservative entry - System (pagefile / hibernation file / crash
+        // dumps) - so the first-run file shows it instead of an empty list.
+        Assert.Contains("\"name\": \"System\"", json);
 
         // And the loaded values are the built-in defaults.
         Assert.Equal(1_000_000, config.Detection.IdleWriteRateThresholdBytesPerSecond);
         Assert.Equal(TimeSpan.FromMinutes(10), config.Detection.SustainedIdleWriteDuration);
         Assert.Equal(100_000_000_000, config.Detection.DailyBudgetBytes);
-        Assert.Empty(config.Detection.Allowlist);
+        var seeded = Assert.Single(config.Detection.Allowlist);
+        Assert.Equal("System", seeded.Name);
         Assert.Equal(TimeSpan.FromSeconds(10), config.Monitoring.SampleInterval);
 
         // Loading again reads the same file back (idempotent, no rewrite drift).
