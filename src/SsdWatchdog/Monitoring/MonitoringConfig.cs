@@ -25,6 +25,13 @@ public sealed class MonitoringConfig
     /// <summary>Consecutive violating samples before the lull turns off (hysteresis - brief gaps must not flap).</summary>
     public int LullExitSamples { get; init; } = 3;
 
+    /// <summary>How often SMART is sampled (spec: hourly).</summary>
+    public TimeSpan SmartSamplingInterval { get; init; } = TimeSpan.FromHours(1);
+
+    /// <summary>Delay before the first SMART sample after start-up, so it never
+    /// competes with start-up (the write-rate sampler primes first).</summary>
+    public TimeSpan SmartInitialSampleDelay { get; init; } = TimeSpan.FromSeconds(10);
+
     /// <summary>
     /// How often the exposure scan re-runs (ticket #4). The first run happens
     /// at startup; version detection is slow-ish (WMI/registry), so this is a

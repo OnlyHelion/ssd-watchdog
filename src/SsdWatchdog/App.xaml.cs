@@ -9,6 +9,7 @@ using SsdWatchdog.Detection;
 using SsdWatchdog.Monitoring;
 using SsdWatchdog.Persistence;
 using SsdWatchdog.Signatures;
+using SsdWatchdog.Smart;
 using SsdWatchdog.Startup;
 using SsdWatchdog.Updates;
 
@@ -43,6 +44,7 @@ public partial class App : Application
     private WriteRateSampler? _sampler;
     private IdleSignalDetector? _idleDetector;
     private MonitorLoop? _monitorLoop;
+    private SmartSamplingLoop? _smartLoop;
     private MenuItem? _startWithWindowsMenuItem;
     private SqliteRollupStore? _rollupStore;
     private RollupRecorder? _rollupRecorder;
@@ -163,6 +165,17 @@ public partial class App : Application
             _rollupRecorder,
             _selfFootprintMeter);
         _monitorLoop.Start();
+
+        // SMART wear sampling (ticket #5): hourly, on its own background loop,
+        // feeding the engine's wear seam. SMART failure degrades the wear line
+        // only - the detection loop above is independent and never waits on it.
+        _smartLoop = new SmartSamplingLoop(
+            new SmartctlReader(),
+            new VolumeDiskMap(),
+            engine.FeedSmartWear,
+            monitoringConfig.SmartSamplingInterval,
+            monitoringConfig.SmartInitialSampleDelay);
+        _smartLoop.Start();
     }
 
     /// <summary>
@@ -318,6 +331,8 @@ public partial class App : Application
         // Stop sampling before tearing the adapters down.
         _monitorLoop?.Dispose();
         _monitorLoop = null;
+        _smartLoop?.Dispose();
+        _smartLoop = null;
         _idleDetector?.Dispose();
         _idleDetector = null;
         _sampler?.Dispose();

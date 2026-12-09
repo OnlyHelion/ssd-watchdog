@@ -12,11 +12,21 @@ public sealed class DriveRowViewModel
 
     public required DriveState State { get; init; }
 
+    /// <summary>
+    /// The plain-language wear sentence for this row (ticket #5), or null when
+    /// there is nothing honest to show yet (before the first SMART sample, or
+    /// when the drive's health cannot be determined at all). Words come from
+    /// the tested copy seam (WearCopy).
+    /// </summary>
+    public string? WearSentence { get; init; }
+
     /// <summary>Any non-healthy state: amber (generic) or red (signature-confirmed).</summary>
     public bool IsProblem => State != DriveState.Healthy;
 
     /// <summary>Signature-confirmed problem on this drive (red, ticket #4).</summary>
     public bool IsKnownProblem => State == DriveState.KnownProblem;
+
+    public bool HasWearLine => WearSentence is not null;
 
     public string StatusText => IsProblem ? SimpleViewCopy.StatusWritingTooMuch : SimpleViewCopy.StatusHealthy;
 
