@@ -83,11 +83,19 @@ public partial class App : Application
             Debug.WriteLine($"[ssd-watchdog] SetCurrentProcessExplicitAppUserModelId failed: 0x{aumidResult:X8}");
         }
 
+        // Config (ticket #7): the plain-JSON file at
+        // %LOCALAPPDATA%\SSD Watchdog\config.json - written with the built-in
+        // defaults on first run; a malformed or unreadable file degrades to
+        // the defaults, never to a crash. Loaded ONCE per start (code-review
+        // finding 11): the view section decides which tier the window opens
+        // in, and the same object feeds StartMonitoring.
+        AppConfig appConfig = ConfigFile.Load();
+
         _mainWindow = new MainWindow
         {
             // The view choice survives restarts (ticket #8): the config
             // file's view section decides which tier the window opens in.
-            InitialViewMode = ConfigFile.Load().View.Mode,
+            InitialViewMode = appConfig.View.Mode,
         };
 
         // Start-with-Windows state + the one-time first-run offer (ticket 9).
@@ -104,7 +112,7 @@ public partial class App : Application
         // Documented click action: left-clicking the tray icon opens the main window.
         _trayIcon.TrayLeftMouseUp += (_, _) => ShowMainWindow();
 
-        StartMonitoring();
+        StartMonitoring(appConfig);
 
         // First run shows the window so the user sees the state straight away.
         ShowMainWindow();
@@ -124,23 +132,23 @@ public partial class App : Application
         }
     }
 
-    private void StartMonitoring()
+    private void StartMonitoring(AppConfig appConfig)
     {
-        // Config (ticket #7): the plain-JSON file at
-        // %LOCALAPPDATA%\SSD Watchdog\config.json - written with the built-in
-        // defaults on first run; a malformed or unreadable file degrades to
-        // the defaults, never to a crash.
-        var appConfig = ConfigFile.Load();
+        // Config (ticket #7): loaded ONCE in OnStartup (code-review finding
+        // 11 - the file used to be read twice per start) and passed in; the
+        // sections below are the whole app's runtime configuration.
         var monitoringConfig = appConfig.Monitoring;
         var detectionConfig = appConfig.Detection;
 
         _sampler = new WriteRateSampler();
         _idleDetector = new IdleSignalDetector(monitoringConfig);
 
-        // Signature feed (ticket #4): curated JSON embedded in the app; it
-        // feeds the engine's matching, the exposure scan, and the artifact
+        // Signature feed (ticket #4): curated JSON embedded in the app,
+        // merged with the admin's on-disk overrides/extension point
+        // (%LOCALAPPDATA%\SSD Watchdog\signatures - code-review finding 4).
+        // It feeds the engine's matching, the exposure scan, and the artifact
         // watcher's locations.
-        var signatureFeed = SignatureFeed.LoadBundled();
+        var signatureFeed = SignatureFeed.Load(SignatureFeed.DefaultOnDiskDirectory);
 
         // Exposure scan + artifact watching (ticket #4): background adapters
         // feeding the same observation batch as the write-rate sampler.
@@ -182,14 +190,15 @@ public partial class App : Application
 
         // The Advanced view's timeline names Signature-confirmed incidents
         // from the curated feed (ticket #8); a Signature missing from the
-        // feed degrades gracefully to the generic title (ticket #7).
+        // feed degrades gracefully to the generic title (ticket #7). The
+        // wording templates live in the copy seam (code-review finding 10).
         MainWindow mainWindow = _mainWindow!; // OnStartup creates the window before StartMonitoring.
         var signaturesById = signatureFeed.Signatures.ToDictionary(s => s.Id, StringComparer.OrdinalIgnoreCase);
         mainWindow.SignatureNoteResolver = signatureId =>
             signatureId is not null && signaturesById.TryGetValue(signatureId, out var signature)
-                ? signature.Confidence == SignatureConfidence.VendorConfirmed
-                    ? $"known {signature.Software} bug"
-                    : $"reported {signature.Software} problem"
+                ? SimpleViewCopy.SignatureNote(
+                    signature.Confidence == SignatureConfidence.VendorConfirmed,
+                    signature.Software)
                 : null;
 
         // The timeline's dismiss action (ticket #8): the engine is the single
@@ -315,9 +324,50 @@ public partial class App : Application
             engine.ProcessWriteTotals(),
             engine.IncidentTimeline(),
             _sqliteStore?.GetDriveDayHistory(DriveDayHistoryDays) ?? [],
-            _sqliteStore?.GetSelfFootprintHistory() ?? []);
+            _sqliteStore?.GetSelfFootprintHistory() ?? [],
+            engine.DeviceWearReports);
 
-        window.Dispatcher.BeginInvoke(() => window.UpdateFromResult(snapshot));
+        window.Dispatcher.BeginInvoke(() =>
+        {
+            window.UpdateFromResult(snapshot);
+            UpdateTrayQuickStatus(result);
+        });
+    }
+
+    /// <summary>
+    /// The tray's quick status (code-review finding 6): tooltip + icon follow
+    /// the live verdict - red disc for a signature-confirmed problem, amber
+    /// disc for excessive writing or an early warning, green check when all is
+    /// clear. The words come from the tested copy seam (SimpleViewCopy); the
+    /// all-clear tooltip set in OnStartup is replaced by the first tick.
+    /// </summary>
+    private void UpdateTrayQuickStatus(DetectionResult result)
+    {
+        var tray = _trayIcon;
+        if (tray is null)
+        {
+            return;
+        }
+
+        var status = SimpleViewCopy.ClassifyTrayStatus(
+            result.DriveStatuses.Select(s => s.State).ToList(),
+            result.Exposures.Count);
+
+        var iconKey = status switch
+        {
+            SimpleViewCopy.TrayStatus.KnownProblem => "TrayIconKnownProblemImage",
+            SimpleViewCopy.TrayStatus.WritingTooMuch => "TrayIconWarningImage",
+            SimpleViewCopy.TrayStatus.EarlyWarning => "TrayIconWarningImage",
+            _ => "TrayIconImage",
+        };
+
+        var affectedDrives = result.DriveStatuses
+            .Where(s => s.State != DriveState.Healthy)
+            .Select(s => s.Drive)
+            .ToList();
+
+        tray.ToolTipText = SimpleViewPlaceholder.BrandName + " - " + SimpleViewCopy.TrayTooltip(status, affectedDrives);
+        tray.IconSource = (DrawingImage)FindResource(iconKey);
     }
 
     private ContextMenu BuildTrayMenu()

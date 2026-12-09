@@ -253,10 +253,10 @@ public static class AdvancedViewCopy
     // ---------- incident timeline vocabulary ----------
 
     /// <summary>The timeline's kind chip text (the prototype's KIND_CHIP vocabulary).</summary>
-    public static string IncidentKindText(IncidentRule rule) => rule switch
+    public static string IncidentKindText(IncidentKind kind) => kind switch
     {
-        IncidentRule.SignatureMatch => "Signature",
-        _ => "Anomaly", // generic rules: sustained idle write, daily budget
+        IncidentKind.SignatureMatch => "Signature",
+        _ => "Anomaly", // generic kinds: sustained idle write, daily budget
     };
 
     /// <summary>
@@ -279,11 +279,11 @@ public static class AdvancedViewCopy
     /// Signature variant carries the feed's plain-language note (e.g. "known
     /// NVIDIA graphics driver bug") when the App can resolve it.
     /// </summary>
-    public static string IncidentTitle(IncidentEpisode episode, string? softwareNote) => episode.Rule switch
+    public static string IncidentTitle(IncidentEpisode episode, string? softwareNote) => episode.Kind switch
     {
-        IncidentRule.SustainedIdleWrite =>
+        IncidentKind.SustainedIdleWrite =>
             $"Sustained idle writes on {episode.Drive ?? "an unknown drive"}",
-        IncidentRule.DailyBudgetExceeded =>
+        IncidentKind.DailyBudgetExceeded =>
             $"{episode.Subject} exceeded its daily write budget",
         _ => softwareNote is not null
             ? $"{episode.Subject} - {softwareNote}"
@@ -296,7 +296,7 @@ public static class AdvancedViewCopy
     /// </summary>
     public static string IncidentBody(IncidentEpisode episode)
     {
-        if (episode.Rule == IncidentRule.DailyBudgetExceeded)
+        if (episode.Kind == IncidentKind.DailyBudgetExceeded)
         {
             var budget = "Rolling 24-hour total crossed the per-process budget.";
             return episode.TopWriterProcess != episode.Subject
@@ -390,6 +390,11 @@ public static class AdvancedViewCopy
     public const string TimelineHeading = "Incident timeline";
     public const string ExposureHeading = "Exposure scan";
     public const string SelfFootprintHeading = "Self-footprint";
+
+    /// <summary>The named-devices section's heading (code-review finding 7):
+    /// the devices no drive-letter card covers. The section hides when there
+    /// are none - on a fully mapped PC it simply is not there.</summary>
+    public const string OtherDevicesHeading = "Other devices · no drive letter mapped";
 
     /// <summary>Chip texts (the prototype's chip vocabulary; tints live in the skin).</summary>
     public const string ChipSignatureMatch = "Signature match";

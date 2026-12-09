@@ -148,16 +148,22 @@ public sealed record WearInfo(
 /// <summary>
 /// Per-device wear as the engine last computed it - the exposure surface for the
 /// Advanced view (ticket #8): devices are keyed by smartctl device name and exist
-/// even when no Simple-view drive letter maps to them.
+/// even when no Simple-view drive letter maps to them. The unmapped ones
+/// (Drive null) are the Advanced view's named-devices section; the mapped ones
+/// already ride their drive cards.
 /// </summary>
 /// <param name="DeviceName">smartctl device name.</param>
 /// <param name="ModelName">The drive's model string.</param>
 /// <param name="Protocol">nvme/ata as reported.</param>
+/// <param name="Drive">The drive letter this device maps to, or null when unmapped
+/// (code-review finding 7: the mapping fact travels with the report so the UI can
+/// tell the two surfaces apart honestly).</param>
 /// <param name="Wear">The computed wear for this device.</param>
 /// <param name="SampledAt">Engine clock time of the feed that produced this report.</param>
 public sealed record DeviceWearReport(
     string DeviceName,
     string ModelName,
     SmartDeviceProtocol Protocol,
+    string? Drive,
     WearInfo Wear,
     DateTimeOffset SampledAt);

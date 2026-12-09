@@ -96,4 +96,110 @@ public class SignatureFeedTests
         Assert.True(adobe.RequireArtifactEvidence);
         Assert.Contains(adobe.Artifacts, a => a.Contains("efaidnbmnnibpcajpcglclefindmkaj", StringComparison.OrdinalIgnoreCase));
     }
+
+    // ---------- on-disk merge (code-review finding 4) ----------
+    //
+    // The pure Merge seam takes documents as strings - the same level the
+    // embedded loader works at - so the precedence rules are testable without
+    // touching the file system. The on-disk loading itself (directory read,
+    // per-file error skipping) is adapter I/O around it.
+
+    private const string BaseDoc = """
+    {
+      "feedVersion": 1,
+      "signatures": [
+        { "id": "aaa", "software": "Base A", "processes": ["a.exe"], "confidence": "reportBased", "fix": { "action": "Base A fix." } },
+        { "id": "bbb", "software": "Base B", "processes": ["b.exe"], "confidence": "reportBased", "fix": { "action": "Base B fix." } }
+      ]
+    }
+    """;
+
+    [Fact]
+    public void AnOnDiskEntryOverridesTheEmbeddedEntryByIdInPlace()
+    {
+        var onDisk = """
+        {
+          "feedVersion": 1,
+          "signatures": [
+            { "id": "aaa", "software": "Fixed A", "processes": ["a.exe"], "confidence": "vendorConfirmed", "fix": { "action": "Fixed A action." } }
+          ]
+        }
+        """;
+
+        var feed = SignatureFeed.Merge([BaseDoc], [onDisk]);
+
+        // The on-disk entry REPLACES the embedded one in place: feed order kept.
+        Assert.Equal(["aaa", "bbb"], feed.Signatures.Select(s => s.Id));
+        var aaa = feed.Signatures[0];
+        Assert.Equal("Fixed A", aaa.Software);
+        Assert.Equal(SignatureConfidence.VendorConfirmed, aaa.Confidence);
+        Assert.Equal("Fixed A action.", aaa.Fix.Action);
+    }
+
+    [Fact]
+    public void AnOnDiskOnlyEntryIsAppendedAfterTheEmbeddedOnes()
+    {
+        var onDisk = """
+        {
+          "feedVersion": 1,
+          "signatures": [
+            { "id": "zzz", "software": "On-disk only", "processes": ["z.exe"], "confidence": "reportBased", "fix": { "action": "Z fix." } }
+          ]
+        }
+        """;
+
+        var feed = SignatureFeed.Merge([BaseDoc], [onDisk]);
+
+        // New ids append after the embedded entries, in on-disk (file) order.
+        Assert.Equal(["aaa", "bbb", "zzz"], feed.Signatures.Select(s => s.Id));
+    }
+
+    [Fact]
+    public void MalformedOrTooNewOnDiskDocumentsAreSkippedAndTheBaseSurvives()
+    {
+        var tooNew = """
+        {
+          "feedVersion": 99,
+          "signatures": [
+            { "id": "future", "software": "Future", "processes": ["f.exe"], "confidence": "reportBased", "fix": { "action": "F fix." } }
+          ]
+        }
+        """;
+
+        var feed = SignatureFeed.Merge([BaseDoc], ["{ not json", tooNew]);
+
+        // The embedded loader's discipline applies to the on-disk side too:
+        // bad documents are skipped (with a debug log), never fatal.
+        Assert.Equal(["aaa", "bbb"], feed.Signatures.Select(s => s.Id));
+    }
+
+    [Fact]
+    public void DuplicateIdsInsideOneOnDiskDocumentKeepTheFirstEntry()
+    {
+        // Ids are case-insensitive throughout (the loader's seenIds rule);
+        // a curation error inside one on-disk document resolves the same way.
+        var onDisk = """
+        {
+          "feedVersion": 1,
+          "signatures": [
+            { "id": "aaa", "software": "First A", "processes": ["a.exe"], "confidence": "reportBased", "fix": { "action": "First." } },
+            { "id": "AAA", "software": "Second A", "processes": ["a.exe"], "confidence": "reportBased", "fix": { "action": "Second." } }
+          ]
+        }
+        """;
+
+        var feed = SignatureFeed.Merge([BaseDoc], [onDisk]);
+
+        var aaa = feed.Signatures.Single(s => s.Id.Equals("aaa", StringComparison.OrdinalIgnoreCase));
+        Assert.Equal("First A", aaa.Software);
+        Assert.Equal(["aaa", "bbb"], feed.Signatures.Select(s => s.Id));
+    }
+
+    [Fact]
+    public void MergingWithoutOnDiskDocumentsIsTheBaseFeed()
+    {
+        var feed = SignatureFeed.Merge([BaseDoc], []);
+
+        Assert.Equal(["aaa", "bbb"], feed.Signatures.Select(s => s.Id));
+    }
 }
