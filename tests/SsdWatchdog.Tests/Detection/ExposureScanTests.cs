@@ -44,6 +44,19 @@ public class ExposureScanTests
         Assert.Equal("Update your NVIDIA driver to 621.40 or newer.", exposure.FixAction);
     }
 
+    [Fact]
+    public void ExposureCarriesTheAffectedRangeAsPlainText()
+    {
+        // The Advanced view's Exposure table shows the affected range (the
+        // prototype's "Affected range (Signature)" column) - the feed's
+        // bounds spec rendered as plain text.
+        var h = new EngineHarness(signatures: [NvidiaRange()]);
+
+        var result = ScanWith(h, new InstalledVersion("NVIDIA Graphics Driver 621.14", "621.14"));
+
+        Assert.Equal("621.14 - 621.24", Assert.Single(result.Exposures).AffectedRange);
+    }
+
     [Theory]
     [InlineData("621.13")] // just below the range
     [InlineData("621.25")] // just above the range

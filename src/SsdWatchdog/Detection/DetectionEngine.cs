@@ -85,6 +85,15 @@ public sealed class DetectionEngine
     /// <summary>Process -> accumulated write chunks (time, bytes) inside the rolling 24 h window.</summary>
     private readonly Dictionary<string, List<(DateTimeOffset Time, double Bytes)>> _budgetChunks = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// Guards the incident lifecycle state (_activeIncidents/_activeMatches/
+    /// _activeMatchList): the monitor thread raises and re-fires incidents
+    /// through <see cref="Advance"/>, while the UI thread dismisses and reads
+    /// the timeline. Single-threaded behaviour is unchanged - the lock only
+    /// makes the cross-thread surface safe (ticket #8's dismiss action).
+    /// </summary>
+    private readonly object _lifecycleGate = new();
+
     private readonly Dictionary<string, Incident> _activeIncidents = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Incident id -> its Signature match, for Signature-confirmed incidents (persist until dismissed).</summary>
@@ -121,24 +130,29 @@ public sealed class DetectionEngine
             return;
         }
 
-        foreach (var episode in _incidentStore.LoadEpisodes())
+        // Construction-time reload (the engine has not escaped this thread
+        // yet); the gate keeps the lifecycle state uniformly guarded.
+        lock (_lifecycleGate)
         {
-            if (!episode.IsOpen || _activeIncidents.ContainsKey(episode.IncidentId))
+            foreach (var episode in _incidentStore.LoadEpisodes())
             {
-                continue;
-            }
+                if (!episode.IsOpen || _activeIncidents.ContainsKey(episode.IncidentId))
+                {
+                    continue;
+                }
 
-            _activeIncidents[episode.IncidentId] = new Incident(
-                episode.IncidentId,
-                episode.Rule,
-                episode.Subject,
-                episode.Drive,
-                episode.TopWriterProcess,
-                episode.OpenedUtc);
+                _activeIncidents[episode.IncidentId] = new Incident(
+                    episode.IncidentId,
+                    episode.Rule,
+                    episode.Subject,
+                    episode.Drive,
+                    episode.TopWriterProcess,
+                    episode.OpenedUtc);
 
-            if (episode.Rule == IncidentRule.SignatureMatch)
-            {
-                RestoreSignatureMatch(episode);
+                if (episode.Rule == IncidentRule.SignatureMatch)
+                {
+                    RestoreSignatureMatch(episode);
+                }
             }
         }
     }
@@ -177,10 +191,34 @@ public sealed class DetectionEngine
     }
 
     /// <summary>Incidents currently active (persist until dismissed).</summary>
-    public IReadOnlyList<Incident> ActiveIncidents => _activeIncidents.Values.ToList();
+    public IReadOnlyList<Incident> ActiveIncidents
+    {
+        get { lock (_lifecycleGate) { return _activeIncidents.Values.ToList(); } }
+    }
 
     /// <summary>Signature-confirmed matches currently active (persist until dismissed).</summary>
-    public IReadOnlyList<SignatureMatch> ActiveSignatureMatches => _activeMatchList;
+    public IReadOnlyList<SignatureMatch> ActiveSignatureMatches
+    {
+        get { lock (_lifecycleGate) { return _activeMatchList.ToList(); } }
+    }
+
+    /// <summary>
+    /// Per-process accumulated writes over the rolling 24 h window - the
+    /// read-only projection behind the Advanced view's top-writers leaderboard
+    /// (ticket #8), biggest first (ties alphabetical, for determinism).
+    /// Allowlisted writers ARE included: ticket #7's suppression keeps them
+    /// out of incidents and naming, but the leaderboard shows their figure
+    /// with the grey "Allowlisted" chip. Processes with no writes inside the
+    /// window are absent. Read from the monitor thread (the loop publishes
+    /// with it); the accumulation is monitor-thread state.
+    /// </summary>
+    public IReadOnlyList<ProcessWriteTotal> ProcessWriteTotals() =>
+        _budgetChunks
+            .Select(kv => new ProcessWriteTotal(kv.Key, kv.Value.Sum(c => c.Bytes)))
+            .Where(t => t.WriteBytes > 0)
+            .OrderByDescending(t => t.WriteBytes)
+            .ThenBy(t => t.ProcessName, StringComparer.OrdinalIgnoreCase)
+            .ToList();
 
     /// <summary>
     /// Per-device wear reports from the latest SMART feed - the Advanced view's
@@ -253,10 +291,16 @@ public sealed class DetectionEngine
 
         var statuses = BuildDriveStatuses(batch);
 
+        IReadOnlyList<SignatureMatch> activeMatches;
+        lock (_lifecycleGate)
+        {
+            activeMatches = _activeMatchList.ToList();
+        }
+
         return new DetectionResult(now, raised, alerts, statuses)
         {
             // Active matches persist until dismissed (spec: user story 18).
-            SignatureMatches = _activeMatchList.ToList(),
+            SignatureMatches = activeMatches,
             Exposures = EvaluateExposures(batch),
             AllowlistedWritersActive = ActiveAllowlistedWriters(batch),
         };
@@ -290,20 +334,25 @@ public sealed class DetectionEngine
     /// </summary>
     public bool Dismiss(string incidentId)
     {
-        if (!_activeIncidents.Remove(incidentId))
+        // UI thread (the Advanced view's timeline action): safe against the
+        // monitor thread's raises through the lifecycle gate.
+        lock (_lifecycleGate)
         {
-            return false;
+            if (!_activeIncidents.Remove(incidentId))
+            {
+                return false;
+            }
+
+            _incidentStore?.MarkDismissed(incidentId, _clock.Now);
+
+            if (_activeMatches.TryGetValue(incidentId, out var match))
+            {
+                _activeMatches.Remove(incidentId);
+                _activeMatchList.Remove(match);
+            }
+
+            return true;
         }
-
-        _incidentStore?.MarkDismissed(incidentId, _clock.Now);
-
-        if (_activeMatches.TryGetValue(incidentId, out var match))
-        {
-            _activeMatches.Remove(incidentId);
-            _activeMatchList.Remove(match);
-        }
-
-        return true;
     }
 
     /// <summary>
@@ -315,29 +364,32 @@ public sealed class DetectionEngine
     /// </summary>
     public IReadOnlyList<IncidentEpisode> IncidentTimeline()
     {
-        if (_incidentStore is not null)
+        lock (_lifecycleGate)
         {
-            return _incidentStore.LoadEpisodes()
-                .OrderByDescending(e => e.OpenedUtc)
-                .ThenByDescending(e => e.IncidentId, StringComparer.Ordinal)
+            if (_incidentStore is not null)
+            {
+                return _incidentStore.LoadEpisodes()
+                    .OrderByDescending(e => e.OpenedUtc)
+                    .ThenByDescending(e => e.IncidentId, StringComparer.Ordinal)
+                    .ToList();
+            }
+
+            return _activeIncidents.Values
+                .OrderByDescending(i => i.StartedAt)
+                .ThenByDescending(i => i.Id, StringComparer.Ordinal)
+                .Select(i => new IncidentEpisode(
+                    i.Id,
+                    i.Rule,
+                    i.Subject,
+                    i.Drive,
+                    i.TopWriterProcess,
+                    _activeMatches.TryGetValue(i.Id, out var match) ? match.SignatureId : null,
+                    OpenedUtc: i.StartedAt,
+                    NotifiedUtc: i.StartedAt, // notified at opening
+                    LastSeenUtc: null,
+                    DismissedUtc: null))
                 .ToList();
         }
-
-        return _activeIncidents.Values
-            .OrderByDescending(i => i.StartedAt)
-            .ThenByDescending(i => i.Id, StringComparer.Ordinal)
-            .Select(i => new IncidentEpisode(
-                i.Id,
-                i.Rule,
-                i.Subject,
-                i.Drive,
-                i.TopWriterProcess,
-                _activeMatches.TryGetValue(i.Id, out var match) ? match.SignatureId : null,
-                OpenedUtc: i.StartedAt,
-                NotifiedUtc: i.StartedAt, // notified at opening
-                LastSeenUtc: null,
-                DismissedUtc: null))
-            .ToList();
     }
 
     private void UpdateWriterCandidates(ObservationBatch batch, double threshold)
@@ -444,11 +496,6 @@ public sealed class DetectionEngine
 
         foreach (var p in batch.Processes)
         {
-            if (IsAllowlisted(p))
-            {
-                continue;
-            }
-
             var chunks = _budgetChunks.TryGetValue(p.ProcessName, out var existing) ? existing : [];
 
             if (_lastProcessSample.TryGetValue(p.ProcessName, out var lastTime))
@@ -463,6 +510,14 @@ public sealed class DetectionEngine
             _lastProcessSample[p.ProcessName] = now;
             chunks.RemoveAll(c => c.Time <= windowStart);
             _budgetChunks[p.ProcessName] = chunks;
+
+            // Allowlisted writers accumulate too (ticket #8's leaderboard
+            // shows their figure with the grey chip) but never get a budget
+            // incident (ticket #7's suppression is untouched).
+            if (IsAllowlisted(p))
+            {
+                continue;
+            }
 
             if (chunks.Sum(c => c.Bytes) > _config.DailyBudgetBytes)
             {
@@ -497,33 +552,39 @@ public sealed class DetectionEngine
         IncidentRule genericRule,
         string genericSubject)
     {
-        var match = FindSignatureMatch(topWriter, drive, batch);
-        if (match is not null)
+        // One atomic lifecycle section: raising the incident and registering
+        // its Signature match cannot interleave with a UI-thread dismissal
+        // (a dismissed incident must never leave its named match behind).
+        lock (_lifecycleGate)
         {
-            var incident = RaiseIncident(
-                $"signature-match:{match.Process}",
-                IncidentRule.SignatureMatch,
-                match.Process,
-                drive,
-                topWriter,
-                now,
-                signatureId: match.SignatureId);
-            if (incident is not null)
+            var match = FindSignatureMatch(topWriter, drive, batch);
+            if (match is not null)
             {
-                _activeMatches[incident.Id] = match;
-                _activeMatchList.Add(match);
-                raised.Add(incident);
-                alerts.Add(new AnomalyAlert(incident, match));
+                var incident = RaiseIncident(
+                    $"signature-match:{match.Process}",
+                    IncidentRule.SignatureMatch,
+                    match.Process,
+                    drive,
+                    topWriter,
+                    now,
+                    signatureId: match.SignatureId);
+                if (incident is not null)
+                {
+                    _activeMatches[incident.Id] = match;
+                    _activeMatchList.Add(match);
+                    raised.Add(incident);
+                    alerts.Add(new AnomalyAlert(incident, match));
+                }
+
+                return;
             }
 
-            return;
-        }
-
-        var generic = RaiseIncident(genericId, genericRule, genericSubject, drive, topWriter, now);
-        if (generic is not null)
-        {
-            raised.Add(generic);
-            alerts.Add(new AnomalyAlert(generic));
+            var generic = RaiseIncident(genericId, genericRule, genericSubject, drive, topWriter, now);
+            if (generic is not null)
+            {
+                raised.Add(generic);
+                alerts.Add(new AnomalyAlert(generic));
+            }
         }
     }
 
@@ -576,34 +637,39 @@ public sealed class DetectionEngine
         DateTimeOffset startedAt,
         string? signatureId = null)
     {
-        if (_activeIncidents.ContainsKey(id))
+        // Called under the lifecycle gate (RaiseIncidentForEpisode); the lock
+        // is reentrant, and the gate also covers direct callers' races.
+        lock (_lifecycleGate)
         {
-            // Re-fire while open: update last-seen, do NOT re-notify -
-            // exactly one notification per incident (spec user story 17).
-            _incidentStore?.TouchLastSeen(id, startedAt);
-            return null;
+            if (_activeIncidents.ContainsKey(id))
+            {
+                // Re-fire while open: update last-seen, do NOT re-notify -
+                // exactly one notification per incident (spec user story 17).
+                _incidentStore?.TouchLastSeen(id, startedAt);
+                return null;
+            }
+
+            var incident = new Incident(id, rule, subject, drive, topWriter, startedAt);
+            _activeIncidents[id] = incident;
+
+            // Mark-then-notify: the opened+notified episode is recorded (the
+            // store persists the notified marker with the row, in the same
+            // transaction) BEFORE the caller emits the alert, so a crash between
+            // the two loses the toast rather than duplicating it.
+            _incidentStore?.RecordOpened(new IncidentEpisode(
+                id,
+                rule,
+                subject,
+                drive,
+                topWriter,
+                signatureId,
+                OpenedUtc: startedAt,
+                NotifiedUtc: startedAt,
+                LastSeenUtc: null,
+                DismissedUtc: null));
+
+            return incident;
         }
-
-        var incident = new Incident(id, rule, subject, drive, topWriter, startedAt);
-        _activeIncidents[id] = incident;
-
-        // Mark-then-notify: the opened+notified episode is recorded (the
-        // store persists the notified marker with the row, in the same
-        // transaction) BEFORE the caller emits the alert, so a crash between
-        // the two loses the toast rather than duplicating it.
-        _incidentStore?.RecordOpened(new IncidentEpisode(
-            id,
-            rule,
-            subject,
-            drive,
-            topWriter,
-            signatureId,
-            OpenedUtc: startedAt,
-            NotifiedUtc: startedAt,
-            LastSeenUtc: null,
-            DismissedUtc: null));
-
-        return incident;
     }
 
     private string PickTopWriter()
@@ -627,7 +693,13 @@ public sealed class DetectionEngine
         var statuses = new List<DriveStatus>(batch.Drives.Count);
         foreach (var d in batch.Drives)
         {
-            var affecting = _activeIncidents.Values.Where(i => string.Equals(i.Drive, d.Drive, StringComparison.OrdinalIgnoreCase)).ToList();
+            List<Incident> affecting;
+            lock (_lifecycleGate)
+            {
+                affecting = _activeIncidents.Values
+                    .Where(i => string.Equals(i.Drive, d.Drive, StringComparison.OrdinalIgnoreCase))
+                    .ToList();
+            }
 
             // Red (KnownProblem) when a Signature-confirmed incident affects
             // the drive; amber (WritingTooMuch) for generic anomalies
@@ -707,7 +779,8 @@ public sealed class DetectionEngine
                     signature.Confidence == SignatureConfidence.VendorConfirmed,
                     iv.Software,
                     iv.Version,
-                    signature.Fix.Action));
+                    signature.Fix.Action,
+                    AffectedRange: string.Join(" or ", signature.AffectedVersions.Select(r => r.Describe()))));
             }
         }
 
