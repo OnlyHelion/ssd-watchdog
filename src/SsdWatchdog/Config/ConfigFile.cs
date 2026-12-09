@@ -1,5 +1,7 @@
 using System.Diagnostics;
 using System.IO;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace SsdWatchdog.Config;
 
@@ -64,6 +66,61 @@ public static class ConfigFile
             // Best effort: without a writable file the app simply runs on the
             // built-in defaults.
             Debug.WriteLine($"[ssd-watchdog] the default config could not be written to '{path}': {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// Persists the view mode (ticket #8) so the Simple/Advanced choice
+    /// survives restarts. ADDITIVE: the file's JSON tree is patched in place -
+    /// only the view section is touched, every other section and any unknown
+    /// (future) key survives. A malformed or locked file is NEVER overwritten
+    /// (the file's standing rule): the save degrades to false and the choice
+    /// simply does not persist this time. Returns whether the file now holds
+    /// the mode.
+    /// </summary>
+    public static bool SaveViewMode(ViewMode mode, string? path = null)
+    {
+        path ??= DefaultPath;
+
+        try
+        {
+            Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path)!);
+
+            if (!File.Exists(path))
+            {
+                // First run: write the defaults with the chosen mode made explicit.
+                File.WriteAllText(path, ConfigDocument.SerializeDefaults(mode));
+                return true;
+            }
+
+            var root = JsonNode.Parse(
+                File.ReadAllText(path),
+                documentOptions: new JsonDocumentOptions
+                {
+                    CommentHandling = JsonCommentHandling.Skip, // hand-edited files
+                    AllowTrailingCommas = true,
+                });
+
+            if (root is not JsonObject document)
+            {
+                // Not a JSON object document: leave it alone for the admin.
+                Debug.WriteLine($"[ssd-watchdog] config '{path}' is not a JSON object; the view mode was not persisted.");
+                return false;
+            }
+
+            var view = document["view"] as JsonObject ?? new JsonObject();
+            document["view"] = view;
+            view["mode"] = ViewConfig.ToFileString(mode);
+
+            File.WriteAllText(path, document.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+            return true;
+        }
+        catch (Exception ex)
+        {
+            // Unreadable, locked, denied, malformed - the choice does not
+            // persist this time; the file (and the app) are untouched.
+            Debug.WriteLine($"[ssd-watchdog] the view mode could not be persisted to '{path}': {ex.Message}");
+            return false;
         }
     }
 }
