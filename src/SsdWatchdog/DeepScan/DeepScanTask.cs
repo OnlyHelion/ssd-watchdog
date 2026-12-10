@@ -71,4 +71,43 @@ public static class DeepScanTask
     /// </summary>
     public static string BuildQueryArguments() =>
         $"/query /tn \"{TaskName}\" /v /fo LIST";
+
+    /// <summary>
+    /// Adapter (hardware-verified, no unit surface): runs schtasks.exe with the
+    /// given arguments and classifies the outcome. Never throws - a failed or
+    /// timed-out run surfaces as (false, detail). Used by the elevated collector
+    /// (register at Enable, remove on a Disable-directed shutdown) and by the
+    /// app (remove/revival/query, whose denial branches the hardware runs pin
+    /// down - probe P1: a non-elevated app is denied registration).
+    /// </summary>
+    public static (bool Ok, string Detail) Run(string arguments)
+    {
+        try
+        {
+            using var process = new System.Diagnostics.Process
+            {
+                StartInfo = new System.Diagnostics.ProcessStartInfo(SchtasksExe, arguments)
+                {
+                    UseShellExecute = false,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    CreateNoWindow = true,
+                },
+            };
+            process.Start();
+            string stdout = process.StandardOutput.ReadToEnd();
+            string stderr = process.StandardError.ReadToEnd();
+            if (!process.WaitForExit(TimeSpan.FromSeconds(15)))
+            {
+                try { process.Kill(entireProcessTree: true); } catch { /* best effort */ }
+                return (false, "schtasks timed out");
+            }
+            string detail = (stdout + " " + stderr).Trim();
+            return (process.ExitCode == 0, detail);
+        }
+        catch (Exception ex)
+        {
+            return (false, ex.Message);
+        }
+    }
 }
