@@ -66,6 +66,14 @@ internal static class VolumeMapBuilder
         return buffer.ToString(0, (int)returned);
     }
 
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true, ExactSpelling = true)]
+    // EntryPoint is EXPLICIT on purpose (hardware-verified, ticket #24): the
+    // shipped attribute had ExactSpelling=true, which made the runtime bind
+    // the literal method name "QueryDosDevice" - kernel32 only exports
+    // QueryDosDeviceA/W, so every call threw EntryPointNotFoundException, the
+    // catch above swallowed it, the map came back EMPTY, and \Device\ paths
+    // leaked unmapped into the store (probe-confirmed). An explicit W entry
+    // point + CharSet.Unicode is the only unambiguous form; do not "simplify"
+    // it back to suffix guessing.
+    [DllImport("kernel32.dll", EntryPoint = "QueryDosDeviceW", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern uint QueryDosDevice(string lpDeviceName, StringBuilder lpTargetPath, int ucchMax);
 }
