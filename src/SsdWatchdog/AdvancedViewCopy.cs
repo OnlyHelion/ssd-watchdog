@@ -436,13 +436,6 @@ public static class AdvancedViewCopy
 
     public const string LiveStripLabel = "WRITING NOW";
 
-    /// <summary>The "HISTORY &amp; WEAR" line of the Advanced view's header
-    /// sub-line. The dashboard's own title row carried it in round 1; since
-    /// round 2 the SHELL's unified header renders it ("HISTORY &amp; WEAR ·
-    /// &lt;generated&gt;", see MainWindow.RefreshHeaderSubLine) - the string
-    /// lives in the copy seam because both surfaces name it.</summary>
-    public const string HistoryWearSubLabel = "HISTORY & WEAR";
-
     public const string TopWritersHeading = "Top writers today · Runaway writers watch";
     public const string TimelineHeading = "Incident timeline";
     public const string ExposureHeading = "Exposure scan";
