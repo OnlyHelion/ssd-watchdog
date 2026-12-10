@@ -231,10 +231,11 @@ public static class AdvancedViewCopy
     /// <summary>Shown on a drive card when the report says SMART is switched
     /// off on the drive itself (ticket #12) - a stable drive-level state, not
     /// a read failure. The jargon rule's one exception: the user's own words
-    /// for the state, plus the one command that turns it back on (the app
-    /// itself never runs it: read-only, unelevated, spec).</summary>
-    public const string SmartDisabledNote =
-        "SMART is switched off on this drive. It can be enabled from an elevated prompt (smartctl -s on <device>) or the vendor tool.";
+    /// for the state - and nothing else. Ticket #12's refinement: the guidance
+    /// text (elevated prompt / vendor tool) is gone; the note pairs with an
+    /// [Enable] button (WearCopy.EnableButtonLabel) that asks for admin rights
+    /// and turns SMART back on. The app never runs -s on any other path.</summary>
+    public const string SmartDisabledNote = "SMART is switched off on this drive";
 
     /// <summary>
     /// The note for a drive whose SMART could not be read this cycle: the

@@ -20,11 +20,29 @@ public static class WearCopy
 
     /// <summary>Shown when the report says SMART is switched off on the drive
     /// itself (ticket #12). The jargon rule's one exception: these are the
-    /// user's own words for the state, and the enable command is the one piece
-    /// of jargon the ticket requires - the app itself never runs it (spec:
-    /// read-only, unelevated).</summary>
-    public const string SmartDisabledLine =
-        "SMART is switched off on this drive. It can be enabled from an elevated prompt (smartctl -s on <device>) or the vendor tool.";
+    /// user's own words for the state - and nothing else. Ticket #12's
+    /// refinement: the guidance text (elevated prompt / vendor tool) is gone;
+    /// the notice is this sentence plus the [Enable] button
+    /// (<see cref="EnableButtonLabel"/>) that asks for admin rights and turns
+    /// SMART back on. The app never runs -s on any other path.</summary>
+    public const string SmartDisabledLine = "SMART is switched off on this drive";
+
+    /// <summary>The switched-off notice's one action (ticket #12's
+    /// refinement): the [Enable] button beside <see cref="SmartDisabledLine"/>,
+    /// in both views. Clicking it asks for admin rights (UAC) and runs the
+    /// bundled smartctl's "-s on" for that device - the only path in the app
+    /// that elevates.</summary>
+    public const string EnableButtonLabel = "Enable";
+
+    /// <summary>
+    /// Whether this wear info is the ticket #12 switched-off notice: SMART
+    /// unreadable because the report says the drive itself has it switched
+    /// off (not a transient read failure). The views pair the notice with the
+    /// one action that turns SMART back on; the decision lives here at the
+    /// copy seam so both views agree on when the button shows.
+    /// </summary>
+    public static bool IsSmartDisabledNotice(WearInfo wear) =>
+        !wear.SmartAvailable && wear.SmartSupport == SmartSupportState.Disabled;
 
     /// <summary>Shown when less than 1% of the rated write life is used.</summary>
     public const string BarelyUsedLine = "This drive has barely used any of its rated write life.";
@@ -46,9 +64,10 @@ public static class WearCopy
         if (!wear.SmartAvailable)
         {
             // Ticket #12: a drive whose SMART is switched off at the drive
-            // level is not a read failure - say what the report said, and the
-            // way back. Everything else unreadable keeps the generic line.
-            return wear.SmartSupport == SmartSupportState.Disabled
+            // level is not a read failure - say what the report said (the
+            // notice pairs with the Enable button in both views). Everything
+            // else unreadable keeps the generic line.
+            return IsSmartDisabledNotice(wear)
                 ? SmartDisabledLine
                 : UnavailableLine;
         }

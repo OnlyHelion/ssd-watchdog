@@ -80,7 +80,12 @@ internal static class WearMath
             Protocol: snapshot.Protocol,
             // Ticket #12: the report's smart_support state rides the wear info
             // untouched - the copy seams decide what it means for the line.
-            SmartSupport: snapshot.SmartSupport);
+            SmartSupport: snapshot.SmartSupport,
+            // Ticket #12's refinement: the device's identity + scan-open's
+            // type hint ride along too - the switched-off notice pairs with
+            // the Enable action, and that action addresses this device.
+            DeviceName: snapshot.DeviceName,
+            TypeHint: snapshot.TypeHint);
     }
 
     /// <summary>Decimal terabyte (10^12 bytes) - TBW ratings are decimal, per the ledger.</summary>

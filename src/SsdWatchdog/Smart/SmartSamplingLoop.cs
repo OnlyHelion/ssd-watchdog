@@ -1,5 +1,7 @@
 namespace SsdWatchdog.Smart;
 
+using System.Diagnostics;
+
 /// <summary>
 /// The SMART sampling cadence (ticket #5): one fleet read per hour on a
 /// background thread - sibling to <see cref="Monitoring.MonitorLoop"/> (which
@@ -17,6 +19,14 @@ namespace SsdWatchdog.Smart;
 /// failures cluster (the system settling, start-up IO, a concurrent
 /// instance's smartctl); the retry recovers them in-cycle instead of leaving
 /// the wear line unreadable for an hour.
+///
+/// Ticket #12's refinement adds ONE separate, explicit path: after the
+/// user's Enable click launches the bundled smartctl elevated,
+/// <see cref="SchedulePostEnableRefresh"/> re-reads THAT device once a few
+/// seconds later (same reader/mapping path) and refreshes the wear line(s).
+/// It never elevates, never retries a cancelled elevation, and the hourly
+/// cycle's retry above never touches it - a switched-off device stays
+/// non-retried by the hourly cadence.
 /// </summary>
 public sealed class SmartSamplingLoop : IDisposable
 {
@@ -24,12 +34,36 @@ public sealed class SmartSamplingLoop : IDisposable
     /// (ticket #11): a few seconds - inside the same hourly cycle.</summary>
     private static readonly TimeSpan DefaultRetryDelay = TimeSpan.FromSeconds(5);
 
+    /// <summary>How long the loop waits before the post-enable targeted re-read
+    /// (ticket #12's refinement): a few seconds - long enough for the elevated
+    /// smartctl to apply the setting after the UAC prompt, short enough that
+    /// the wear line refreshes promptly on the monitor's next publish.</summary>
+    internal static readonly TimeSpan DefaultPostEnableRefreshDelay = TimeSpan.FromSeconds(5);
+
     private readonly ISmartReader _reader;
     private readonly IPhysicalDriveMap _map;
     private readonly Action<IReadOnlyList<SmartWearObservation>> _onWear;
     private readonly TimeSpan _interval;
     private readonly TimeSpan _initialDelay;
     private readonly TimeSpan _retryDelay;
+    private readonly TimeSpan _postEnableRefreshDelay;
+
+    /// <summary>Gate around the publish-side state (_lastPublished and the
+    /// post-enable schedule): the hourly cycle runs on the loop task, the
+    /// post-enable refresh runs on a thread-pool task, and the schedule is
+    /// triggered from the UI thread.</summary>
+    private readonly object _publishGate = new();
+
+    /// <summary>The fleet the loop last published - the post-enable refresh
+    /// replaces ONE device's entry in it and publishes the merged set (the
+    /// engine's wear feed is wholesale, so the full fleet must ride). Null
+    /// until the first cycle publishes.</summary>
+    private IReadOnlyList<SmartWearObservation>? _lastPublished;
+
+    /// <summary>The pending post-enable refresh's cancellation source (one
+    /// pending at a time: a newer Enable click replaces the pending one).</summary>
+    private CancellationTokenSource? _postEnableCts;
+    private Task? _postEnableTask;
 
     private CancellationTokenSource? _cts;
     private Task? _loopTask;
@@ -40,7 +74,8 @@ public sealed class SmartSamplingLoop : IDisposable
         Action<IReadOnlyList<SmartWearObservation>> onWear,
         TimeSpan interval,
         TimeSpan initialDelay,
-        TimeSpan? retryDelay = null)
+        TimeSpan? retryDelay = null,
+        TimeSpan? postEnableRefreshDelay = null)
     {
         _reader = reader;
         _map = map;
@@ -48,6 +83,7 @@ public sealed class SmartSamplingLoop : IDisposable
         _interval = interval;
         _initialDelay = initialDelay;
         _retryDelay = retryDelay ?? DefaultRetryDelay;
+        _postEnableRefreshDelay = postEnableRefreshDelay ?? DefaultPostEnableRefreshDelay;
     }
 
     /// <summary>Starts the hourly sampling loop. Safe to call once.</summary>
@@ -76,9 +112,32 @@ public sealed class SmartSamplingLoop : IDisposable
             // shutdown noise and must not block app exit.
         }
 
+        // A pending post-enable refresh dies with the app: it is a UI-triggered
+        // nicety, never worth delaying shutdown for.
+        lock (_publishGate)
+        {
+            _postEnableCts?.Cancel();
+        }
+
+        try
+        {
+            _postEnableTask?.Wait(TimeSpan.FromSeconds(5));
+        }
+        catch (AggregateException)
+        {
+            // Same reasoning as the loop task above.
+        }
+
         _cts?.Dispose();
         _cts = null;
         _loopTask = null;
+
+        lock (_publishGate)
+        {
+            _postEnableCts?.Dispose();
+            _postEnableCts = null;
+            _postEnableTask = null;
+        }
     }
 
     private async Task RunAsync(CancellationToken token)
@@ -138,6 +197,11 @@ public sealed class SmartSamplingLoop : IDisposable
                 }
             }
 
+            lock (_publishGate)
+            {
+                _lastPublished = observations;
+            }
+
             _onWear(observations);
         }
         catch (OperationCanceledException)
@@ -147,6 +211,124 @@ public sealed class SmartSamplingLoop : IDisposable
         catch (Exception)
         {
             // Skip this cycle; try again next hour.
+        }
+    }
+
+    // ---------- ticket #12's refinement: the post-enable re-read ----------
+
+    /// <summary>
+    /// Schedule ONE targeted re-read of a device a few seconds after the
+    /// user's explicit Enable click (ticket #12's refinement): the elevated
+    /// smartctl was just launched, and this is the only follow-up it ever
+    /// gets. The re-read goes through the SAME reader/mapping path as the
+    /// hourly cycle, replaces the device's entry in the last published fleet,
+    /// and publishes the merged set - the wear line refreshes on the
+    /// monitor's next publish. If SMART now reads, real data shows; if it is
+    /// still switched off or unreadable, the existing copy states apply.
+    ///
+    /// Nothing here ever elevates or re-elevates: the click already happened
+    /// (the launcher owns that), and this is a plain read. The hourly
+    /// cycle's in-cycle retry (ticket #11) is a separate mechanism and never
+    /// touches this path - a switched-off device stays non-retried there.
+    ///
+    /// One pending refresh at a time: a newer Enable click replaces the
+    /// pending one (the fresher intent wins).
+    /// </summary>
+    public void SchedulePostEnableRefresh(string device, string? typeHint)
+    {
+        var cts = new CancellationTokenSource();
+        lock (_publishGate)
+        {
+            _postEnableCts?.Cancel();
+            _postEnableCts?.Dispose();
+            _postEnableCts = cts;
+            _postEnableTask = Task.Run(() => RunPostEnableRefreshAsync(device, typeHint, cts));
+        }
+    }
+
+    private async Task RunPostEnableRefreshAsync(string device, string? typeHint, CancellationTokenSource cts)
+    {
+        try
+        {
+            // A few seconds: long enough for the elevated smartctl to apply
+            // the setting, short enough that the line refreshes promptly.
+            await Task.Delay(_postEnableRefreshDelay, cts.Token);
+            await PostEnableRefreshAsync(device, typeHint, cts.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            // Superseded by a newer click, or shutdown: nothing changes.
+        }
+        catch (Exception)
+        {
+            // The re-read failed: the line stays as it is until the next
+            // hourly cycle - the same graceful shape as every read here.
+            Debug.WriteLine($"[ssd-watchdog] post-enable re-read of {device} failed; the wear line stays.");
+        }
+        finally
+        {
+            lock (_publishGate)
+            {
+                // Clear the slot only when this task still owns it (a newer
+                // click may already have replaced it).
+                if (ReferenceEquals(_postEnableCts, cts))
+                {
+                    _postEnableCts?.Dispose();
+                    _postEnableCts = null;
+                    _postEnableTask = null;
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// The post-enable refresh's body, split from its delay for the loop-seam
+    /// tests (the wait above is timing, not behaviour): ONE targeted read of
+    /// the device through the reader, mapped through the map, replacing the
+    /// device's entry in the last published fleet; the merged set is published
+    /// once. Null/failed reads publish nothing (the line stays); an unpublished
+    /// fleet publishes nothing either (the next cycle carries the device).
+    /// Internal for the tests - the scheduling shape around it is not under test.
+    /// </summary>
+    internal async Task PostEnableRefreshAsync(string device, string? typeHint, CancellationToken token)
+    {
+        SmartDeviceSnapshot? snapshot = await _reader.ReadDeviceAsync(device, typeHint, token);
+        if (snapshot is null)
+        {
+            return; // nothing readable at all (bundled smartctl missing): stay silent.
+        }
+
+        SmartWearObservation observation = _map.MapToDrives([snapshot]).Single();
+
+        lock (_publishGate)
+        {
+            if (_lastPublished is not { } lastPublished)
+            {
+                return; // no fleet published yet: the next hourly cycle carries it.
+            }
+
+            var merged = new List<SmartWearObservation>(lastPublished.Count);
+            bool replaced = false;
+            foreach (SmartWearObservation existing in lastPublished)
+            {
+                if (string.Equals(existing.Snapshot.DeviceName, device, StringComparison.Ordinal))
+                {
+                    merged.Add(observation);
+                    replaced = true;
+                }
+                else
+                {
+                    merged.Add(existing);
+                }
+            }
+
+            if (!replaced)
+            {
+                merged.Add(observation); // the device appeared since the last fleet: keep it too.
+            }
+
+            _lastPublished = merged;
+            _onWear(merged);
         }
     }
 

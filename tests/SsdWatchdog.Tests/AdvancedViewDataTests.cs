@@ -156,7 +156,8 @@ public class AdvancedViewDataTests
         double? ratedTbwTb = null,
         long? powerOnHours = null,
         bool smartAvailable = true,
-        SmartSupportState smartSupport = SmartSupportState.Unknown) => new(
+        SmartSupportState smartSupport = SmartSupportState.Unknown,
+        string? typeHint = null) => new(
         deviceName,
         "Samsung SSD 990 EVO Plus 2TB",
         SmartDeviceProtocol.Nvme,
@@ -176,7 +177,9 @@ public class AdvancedViewDataTests
             SpareAvailablePercent: null,
             ModelName: "Samsung SSD 990 EVO Plus 2TB",
             Protocol: SmartDeviceProtocol.Nvme,
-            SmartSupport: smartSupport),
+            SmartSupport: smartSupport,
+            DeviceName: deviceName,
+            TypeHint: typeHint),
         DateTimeOffset.UtcNow);
 
     private static LiveWritesSnapshot NoLive => new([], false, DateTimeOffset.UtcNow);
@@ -254,23 +257,33 @@ public class AdvancedViewDataTests
         Assert.Equal("SMART could not be read for this drive.", card.NoteText);
         Assert.False(card.HasRing);
         Assert.False(card.HasWrittenTotal);
+
+        // Ticket #12's refinement: a GENUINE read failure gets no button -
+        // the switched-off notice's one action belongs to it only.
+        Assert.False(card.ShowSmartEnable);
     }
 
     [Fact]
     public void ANamedDeviceCardWithSmartSwitchedOffSaysSo()
     {
         // Ticket #12: the report says SMART is switched off on this drive - a
-        // stable drive-level state, not a read failure. The card says so and
-        // points at the way back (an elevated prompt's one command, or the
-        // vendor tool), instead of the generic could-not-be-read note.
+        // stable drive-level state, not a read failure. Ticket #12's
+        // refinement: the card's note is the user's own words and nothing
+        // else, paired with its ONE action - the Enable button - which
+        // carries the device's identity so the launch can address it.
         var data = AdvancedViewData.Build(Snapshot(
             NoLive,
             [],
-            [Report(null, "/dev/sdb", null, smartAvailable: false, smartSupport: SmartSupportState.Disabled)]),
+            [Report(null, "/dev/sdb", null, smartAvailable: false,
+                smartSupport: SmartSupportState.Disabled, typeHint: "sat")]),
             _ => null);
 
         var card = Assert.Single(data.NamedDevices);
+        Assert.Equal("SMART is switched off on this drive", card.NoteText);
         Assert.Equal(AdvancedViewCopy.SmartDisabledNote, card.NoteText);
+        Assert.True(card.ShowSmartEnable);
+        Assert.Equal("/dev/sdb", card.SmartDeviceName);
+        Assert.Equal("sat", card.SmartTypeHint);
         Assert.False(card.HasRing);
         Assert.False(card.HasWrittenTotal);
     }
@@ -280,7 +293,9 @@ public class AdvancedViewDataTests
     {
         // The lettered drive-card path: a mapped snapshot that read unreadable
         // because the drive's SMART is switched off (the shape ticket #11's
-        // evidence showed on a lettered row) gets the same switched-off note.
+        // evidence showed on a lettered row) gets the same switched-off note
+        // - paired with the Enable button carrying the device's identity
+        // (ticket #12's refinement).
         var data = AdvancedViewData.Build(Snapshot(
             NoLive, [],
             driveStatuses:
@@ -301,12 +316,18 @@ public class AdvancedViewDataTests
                         UncorrectableSectors: null,
                         SpareAvailablePercent: null,
                         ModelName: "ST4000DM004-2CV104",
-                        SmartSupport: SmartSupportState.Disabled)),
+                        SmartSupport: SmartSupportState.Disabled,
+                        DeviceName: "/dev/sdb",
+                        TypeHint: "sat")),
             ]),
             _ => null);
 
         var card = Assert.Single(data.DriveCards);
+        Assert.Equal("SMART is switched off on this drive", card.NoteText);
         Assert.Equal(AdvancedViewCopy.SmartDisabledNote, card.NoteText);
+        Assert.True(card.ShowSmartEnable);
+        Assert.Equal("/dev/sdb", card.SmartDeviceName);
+        Assert.Equal("sat", card.SmartTypeHint);
     }
 
     [Fact]
@@ -550,6 +571,9 @@ public class AdvancedViewDataTests
         Assert.Equal(source.WrittenTotalSubLabel, target.WrittenTotalSubLabel);
         Assert.Equal(source.FactsLine, target.FactsLine);
         Assert.Equal(source.NoteText, target.NoteText);
+        Assert.Equal(source.ShowSmartEnable, target.ShowSmartEnable);
+        Assert.Equal(source.SmartDeviceName, target.SmartDeviceName);
+        Assert.Equal(source.SmartTypeHint, target.SmartTypeHint);
         Assert.Equal(source.HasTrend, target.HasTrend);
         Assert.Equal(source.Trend, target.Trend);
         Assert.Equal(source.TrendText, target.TrendText);
@@ -585,5 +609,51 @@ public class AdvancedViewDataTests
             Snapshot(NoLive, [], [Report(null, "/dev/sde", 12), Report(null, "/dev/sdf", 5)]),
             _ => null);
         Assert.False(AdvancedViewData.RefreshNamedDeviceCards([target], withExtra.NamedDevices));
+    }
+
+    [Fact]
+    public void AfterTheEnableActionTheCardRefreshesInPlaceFromNoticeToData()
+    {
+        // Ticket #12's refinement, end to end at the projection seam: the
+        // post-enable re-read lands readable data on the SAME drive set, and
+        // the in-place refresh must carry the card from the switched-off
+        // notice (+ button) to the real figures (+ no button) - the
+        // containers never rebuild.
+        var disabledWear = new WearInfo(
+            SmartAvailable: false,
+            Source: WearSource.None,
+            PercentOfRatedEndurance: null,
+            WrittenTb: null,
+            RatedTbwTb: null,
+            HealthPassed: null,
+            PowerOnHours: null,
+            TemperatureC: null,
+            ReallocatedSectors: null,
+            PendingSectors: null,
+            UncorrectableSectors: null,
+            SpareAvailablePercent: null,
+            ModelName: "ST4000DM004-2CV104",
+            SmartSupport: SmartSupportState.Disabled,
+            DeviceName: "/dev/sdb",
+            TypeHint: "sat");
+
+        var first = AdvancedViewData.Build(
+            Snapshot(NoLive, [],
+                driveStatuses: [new DriveStatus("E:", DriveState.Healthy, 0, [], disabledWear)]),
+            _ => null);
+
+        DriveCardViewModel target = first.DriveCards[0];
+        Assert.True(target.ShowSmartEnable);
+
+        var second = AdvancedViewData.Build(
+            Snapshot(NoLive, [],
+                driveStatuses: [new DriveStatus("E:", DriveState.Healthy, 0, [], Wear(12, 1200))]),
+            _ => null);
+
+        Assert.True(AdvancedViewData.RefreshDriveCards([target], second.DriveCards));
+
+        Assert.False(target.ShowSmartEnable); // the notice is gone...
+        Assert.Null(target.NoteText);          // ...with its sentence...
+        Assert.Equal("12.0", target.WearPercentText); // ...and real data shows.
     }
 }
