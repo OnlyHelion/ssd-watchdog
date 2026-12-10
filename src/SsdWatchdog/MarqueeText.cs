@@ -6,47 +6,77 @@ using System.Windows.Threading;
 namespace SsdWatchdog;
 
 /// <summary>
-/// Single-line text that rolls slowly (marquee) when it does not fit its slot
-/// (hand-check round 1, ticket #8): the drive cards' model names are long, the
-/// slot is fixed, and the interface tag stays locked at the row's edge. The
-/// full text stays in the element - its automation peer keeps naming it in
-/// full - and only a RenderTransform moves it, so the layout never jitters.
+/// Single-line text that rolls slowly (marquee) ONLY while the mouse hovers
+/// the card it sits on, and only when it does not fit its slot (hand-check
+/// round 2, ticket #8 - the user: "only if the text is too long, also only do
+/// it on mouse hover on that card"). The card's Border raises the hover
+/// (<see cref="BeginHoverRoll"/>/<see cref="EndHoverRoll"/>); this control
+/// never listens to the mouse itself - a Border with no background is not
+/// hit-testable, and "that card" is bigger than the name slot.
 ///
-/// The roll is driven by ONE shared DispatcherTimer and a wall-clock phase:
-/// every instance computes its offset from the same epoch, so replacing the
-/// dashboard's items (every tick rebuilds the view-models) never restarts or
-/// desynchronises a roll in progress. Hovering pauses the roll where it is
-/// and resumes it without a jump, so a long name can be read at leisure.
+/// States:
+/// - Static (default): the text trims cleanly from the right with an
+///   ellipsis (<see cref="TextTrimming.CharacterEllipsis"/>). It is NEVER
+///   caught mid-roll at rest - round 1's continuous roll froze wherever the
+///   clock happened to be, clipping the name at both ends ("amsung SSD 860
+///   EVO 500G"); the static state now always shows the name's start,
+///   ellipsised.
+/// - Rolling (hover, and only when the name overflows): the roll starts at
+///   the beginning, runs left at <see cref="PixelsPerSecond"/>, and holds at
+///   the end for as long as the hover lasts. One calm pass per hover.
+/// - Returning (just left): the text eases back to the start over
+///   <see cref="ReturnSeconds"/> - no jump, no snap - then trims again.
+///
+/// The full text stays in the element (the inner TextBlock keeps naming it
+/// in full for UI automation), and only a RenderTransform moves it, so the
+/// layout never jitters. The interface tag stays locked at the row's edge -
+/// it lives outside this control.
 /// </summary>
 public class MarqueeText : Border
 {
     /// <summary>Roll speed in px/second - slow and subtle on purpose.</summary>
-    private const double PixelsPerSecond = 30;
-
-    /// <summary>Pause at each end of the roll, in seconds.</summary>
-    private const double HoldSeconds = 1.5;
+    public const double PixelsPerSecond = 30;
 
     /// <summary>
-    /// Below this overflow (px) the text counts as fitting: no roll. A couple
-    /// of pixels of slack absorbs layout rounding - a 0.8px overflow would
-    /// otherwise run an invisible roll and jitter the text by a pixel.
+    /// Return-to-start duration in seconds when the hover ends: a short
+    /// ease-out glide, calm rather than a snap back.
     /// </summary>
-    private const double OverflowEpsilon = 2.0;
+    public const double ReturnSeconds = 0.25;
 
-    private static readonly List<MarqueeText> Active = [];
-    private static readonly DateTime EpochUtc = DateTime.UtcNow;
-    private static DispatcherTimer? _driver;
+    /// <summary>
+    /// Below this overflow (px) the text counts as fitting: no roll, just the
+    /// trimmed static state. A couple of pixels of slack absorbs layout
+    /// rounding - a 0.8px overflow would otherwise run an invisible roll and
+    /// jitter the text by a pixel.
+    /// </summary>
+    public const double OverflowEpsilon = 2.0;
 
-    private readonly TextBlock _text = new() { TextWrapping = TextWrapping.NoWrap };
+    private enum Mode
+    {
+        /// <summary>Static: trimmed from the right, sitting at the start.</summary>
+        Static,
+
+        /// <summary>Rolling left under hover (only when overflowing).</summary>
+        Rolling,
+
+        /// <summary>Easing back to the start after the hover ended.</summary>
+        Returning,
+    }
+
+    private readonly TextBlock _text = new()
+    {
+        TextWrapping = TextWrapping.NoWrap,
+        TextTrimming = TextTrimming.CharacterEllipsis,
+    };
+
     private readonly TranslateTransform _shift = new();
 
+    private DispatcherTimer? _timer;
+    private Mode _mode = Mode.Static;
     private double _overflow;
-
-    /// <summary>Seconds added to the shared phase while this instance was hovered.</summary>
-    private double _phaseOffset;
-
-    /// <summary>When the hover pause began; null while not hovered.</summary>
-    private DateTime? _hoverStartedUtc;
+    private DateTime _rollStartedUtc;
+    private double _returnFromX;
+    private DateTime _returnStartedUtc;
 
     public MarqueeText()
     {
@@ -57,12 +87,8 @@ public class MarqueeText : Border
         _text.RenderTransform = _shift;
         Child = _text;
 
-        Loaded += (_, _) =>
-        {
-            Register(this);
-            RecomputeOverflow();
-        };
-        Unloaded += (_, _) => Unregister(this);
+        Loaded += (_, _) => RecomputeOverflow();
+        Unloaded += (_, _) => StopTimer();
         SizeChanged += (_, _) => RecomputeOverflow();
     }
 
@@ -107,6 +133,7 @@ public class MarqueeText : Border
     {
         MarqueeText owner = (MarqueeText)d;
         owner._text.Text = (string)e.NewValue;
+        owner.GoStatic();
         owner.RecomputeOverflow();
     }
 
@@ -126,121 +153,183 @@ public class MarqueeText : Border
         }
     }
 
+    // ---------- the hover-driven roll ----------
+
+    /// <summary>
+    /// The mouse entered the card: start the roll IF the name overflows its
+    /// slot (a name that fits stays static, trimmed - nothing to roll). The
+    /// roll always begins at the start of the name.
+    /// </summary>
+    public void BeginHoverRoll()
+    {
+        RecomputeOverflow();
+
+        if (_overflow <= OverflowEpsilon)
+        {
+            GoStatic();
+            return;
+        }
+
+        _mode = Mode.Rolling;
+        _rollStartedUtc = DateTime.UtcNow;
+        _shift.X = 0;
+        _text.TextTrimming = TextTrimming.None;
+        StartTimer();
+    }
+
+    /// <summary>
+    /// The mouse left the card: ease back to the start (calm, no jump) unless
+    /// already there, then trim again. Re-entering mid-return simply restarts
+    /// the roll from the start.
+    /// </summary>
+    public void EndHoverRoll()
+    {
+        if (_mode == Mode.Returning)
+        {
+            return;
+        }
+
+        if (_mode == Mode.Rolling && _shift.X < -OverflowEpsilon)
+        {
+            _mode = Mode.Returning;
+            _returnFromX = _shift.X;
+            _returnStartedUtc = DateTime.UtcNow;
+            return; // the timer keeps running until the glide finishes
+        }
+
+        GoStatic();
+    }
+
+    /// <summary>Back to the resting state: start position, trimmed, timer off.</summary>
+    private void GoStatic()
+    {
+        _mode = Mode.Static;
+        _shift.X = 0;
+        _text.TextTrimming = TextTrimming.CharacterEllipsis;
+        StopTimer();
+    }
+
     /// <summary>
     /// Measures the text at its natural width and caches how far it overflows
-    /// the slot. Called on load, on text change, and on every size change (the
-    /// window resize reflows the cards).
+    /// the slot. Called on load, on text change, and on every size change
+    /// (the window resize reflows the cards). A name that stops overflowing
+    /// (wider window) drops straight back to the static state.
     /// </summary>
     private void RecomputeOverflow()
     {
         if (!IsLoaded || ActualWidth <= 0 || string.IsNullOrEmpty(Text))
         {
             _overflow = 0;
-            _shift.X = 0;
+            if (_mode != Mode.Static)
+            {
+                GoStatic();
+            }
+            else
+            {
+                _shift.X = 0;
+            }
+
             return;
         }
 
         _text.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-        _overflow = Math.Max(0, _text.DesiredSize.Width - ActualWidth);
+        _overflow = OverflowFor(_text.DesiredSize.Width, ActualWidth);
 
-        if (_overflow <= OverflowEpsilon)
+        if (_overflow <= OverflowEpsilon && _mode != Mode.Static)
         {
-            _shift.X = 0;
+            GoStatic();
         }
     }
 
-    // ---------- the shared roll driver ----------
+    // ---------- the timer ----------
 
-    private static void Register(MarqueeText instance)
+    private void StartTimer()
     {
-        if (Active.Contains(instance))
+        _timer ??= new DispatcherTimer(DispatcherPriority.Render)
         {
-            return;
-        }
-
-        Active.Add(instance);
-
-        // One timer for the whole app, created once: every Register used to
-        // append another Tick handler, and the dashboard rebuilds its items
-        // every tick (the handlers would pile up).
-        if (_driver == null)
-        {
-            DispatcherTimer timer = new(DispatcherPriority.Render)
-            {
-                Interval = TimeSpan.FromMilliseconds(30),
-            };
-            timer.Tick += (_, _) => Tick();
-            _driver = timer;
-        }
-
-        _driver.Start();
+            Interval = TimeSpan.FromMilliseconds(30),
+        };
+        _timer.Tick -= OnTick; // never stack handlers across re-entries
+        _timer.Tick += OnTick;
+        _timer.Start();
     }
 
-    private static void Unregister(MarqueeText instance)
+    private void StopTimer()
     {
-        if (!Active.Remove(instance))
-        {
-            return;
-        }
+        _timer?.Stop();
+    }
 
-        instance._shift.X = 0;
-        if (Active.Count == 0)
+    private void OnTick(object? sender, EventArgs e)
+    {
+        switch (_mode)
         {
-            _driver!.Stop();
+            case Mode.Rolling:
+                double rolled = RollOffset((DateTime.UtcNow - _rollStartedUtc).TotalSeconds, _overflow);
+                if (_overflow <= OverflowEpsilon)
+                {
+                    GoStatic();
+                    break;
+                }
+
+                _shift.X = rolled;
+                break;
+
+            case Mode.Returning:
+                double back = ReturnOffset(_returnFromX, (DateTime.UtcNow - _returnStartedUtc).TotalSeconds, ReturnSeconds);
+                if (back == 0)
+                {
+                    GoStatic();
+                    break;
+                }
+
+                _shift.X = back;
+                break;
         }
     }
 
-    private static void Tick()
+    // ---------- pure phase math (the testable seam) ----------
+
+    /// <summary>
+    /// How far the text overflows its slot (px): the natural width minus the
+    /// slot width, never negative.
+    /// </summary>
+    public static double OverflowFor(double naturalWidth, double slotWidth) =>
+        Math.Max(0, naturalWidth - slotWidth);
+
+    /// <summary>
+    /// The roll's horizontal offset after <paramref name="elapsedSeconds"/>
+    /// seconds of hover: a linear leftward run of
+    /// <paramref name="overflow"/> px at <see cref="PixelsPerSecond"/>,
+    /// clamped at the end (the name holds there for as long as the hover
+    /// lasts). Returns 0 when there is nothing to roll.
+    /// </summary>
+    public static double RollOffset(double elapsedSeconds, double overflow)
     {
-        double elapsed = (DateTime.UtcNow - EpochUtc).TotalSeconds;
-        for (int i = Active.Count - 1; i >= 0; i--)
+        if (overflow <= 0 || elapsedSeconds <= 0)
         {
-            Active[i].ApplyPhase(elapsed);
+            return 0;
         }
 
-        if (Active.Count == 0)
-        {
-            _driver!.Stop();
-        }
+        double travelSeconds = overflow / PixelsPerSecond;
+        double progress = Math.Min(elapsedSeconds / travelSeconds, 1.0);
+        return -progress * overflow;
     }
 
     /// <summary>
-    /// Places the text for the shared clock phase: hold at the start, roll
-    /// left at <see cref="PixelsPerSecond"/>, hold at the end, wrap. Hovering
-    /// freezes the roll where it is; the paused time is excluded from the
-    /// phase so resuming never jumps.
+    /// The calm return after the hover ended: from <paramref name="fromX"/>
+    /// (negative) back to 0 over <paramref name="durationSeconds"/> with a
+    /// quadratic ease-out - quick to leave, gentle settling at the start.
+    /// Clamped to [0, duration]; 0 once home.
     /// </summary>
-    private void ApplyPhase(double elapsedSeconds)
+    public static double ReturnOffset(double fromX, double elapsedSeconds, double durationSeconds)
     {
-        if (_overflow <= OverflowEpsilon)
+        if (durationSeconds <= 0)
         {
-            if (_shift.X != 0)
-            {
-                _shift.X = 0;
-            }
-            return;
+            return 0;
         }
 
-        if (IsMouseOver)
-        {
-            _hoverStartedUtc ??= DateTime.UtcNow;
-            return;
-        }
-
-        if (_hoverStartedUtc is { } started)
-        {
-            _phaseOffset += (DateTime.UtcNow - started).TotalSeconds;
-            _hoverStartedUtc = null;
-        }
-
-        double travel = _overflow / PixelsPerSecond;
-        double cycle = travel + 2 * HoldSeconds;
-        double position = (elapsedSeconds + _phaseOffset) % cycle;
-
-        _shift.X = position < HoldSeconds
-            ? 0
-            : position < HoldSeconds + travel
-                ? -(position - HoldSeconds) * PixelsPerSecond
-                : -_overflow;
+        double t = Math.Min(Math.Max(elapsedSeconds, 0) / durationSeconds, 1.0);
+        double remaining = 1.0 - t;
+        return fromX * remaining * remaining;
     }
 }

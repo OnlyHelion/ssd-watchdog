@@ -12,35 +12,18 @@
         anomaly, green = healthy/resolved, blue = accent/drive letters/low
         wear, violet = Self-footprint. Every visualisation carries its value
         as a label (ring automation name + numeral, bar + GB/day, sparkline +
-        TB/day figure). WPF deviations noted in the ticket report: no
-        letter-spacing/text-transform, no tabular figures, cards at fixed
-        width instead of auto-fit 1fr.
+        TB/day figure). The shell owns the unified header row (brand + the
+        view-dependent right button - hand-check round 2): the dashboard
+        carries no back bar and no duplicate title, and its scroll column is
+        inset from the window edge. WPF deviations noted in the ticket report:
+        no letter-spacing/text-transform, no tabular figures.
     -->
     <ScrollViewer Background="{StaticResource WindowBackgroundBrush}"
+                  Margin="0,0,12,0"
                   VerticalScrollBarVisibility="Auto"
                   HorizontalScrollBarVisibility="Disabled">
         <StackPanel>
-            <!-- Backbar (A1): the way back to the Simple view. -->
-            <Border Background="{StaticResource CardBackgroundBrush}"
-                    BorderBrush="{StaticResource CardBorderBrush}"
-                    BorderThickness="0,0,0,1"
-                    Padding="22,10">
-                <StackPanel Orientation="Horizontal">
-                    <Button x:Name="BackButton"
-                            Style="{StaticResource BackBarButtonStyle}"
-                            Content="&#x2039; Back to simple view"
-                            AutomationProperties.Name="Back to simple view"
-                            AutomationProperties.HelpText="Return to the plain-language Simple view"
-                            Click="BackButton_Click" />
-                    <TextBlock Text="Advanced view - the full dashboard"
-                               FontSize="12.5"
-                               Margin="14,0,0,0"
-                               VerticalAlignment="Center"
-                               Foreground="{StaticResource MutedTextBrush}" />
-                </StackPanel>
-            </Border>
-
-            <Grid Margin="22,20,24,22">
+            <Grid Margin="22,20,12,22">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
@@ -49,104 +32,104 @@
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
 
-                <!-- Header: title + generated sub-line, with the live strip
-                     restacked BELOW them (hand-check round 1: the strip was
-                     right-aligned in the SAME cell as the title, so at tight
-                     widths it bled into "SSD Watchdog" and the HISTORY & WEAR
-                     line - vertical stacking never overlaps at any window
-                     size or content width). -->
-                <StackPanel Grid.Row="0" Margin="0,0,0,20">
-                    <StackPanel HorizontalAlignment="Left">
-                        <TextBlock Text="{x:Static loc:SimpleViewPlaceholder.BrandName}"
-                                   FontSize="21" FontWeight="Bold" />
-                        <TextBlock x:Name="HeaderSubText"
-                                   FontSize="11.5" FontWeight="SemiBold"
-                                   Margin="0,2,0,0"
-                                   Foreground="{StaticResource MutedTextBrush}" />
-                    </StackPanel>
-
-                    <!-- "Writing now": who is writing at this instant; idle
-                         writers are amber (the composite idle signal). -->
-                    <Border Margin="0,12,0,0"
-                            HorizontalAlignment="Left"
-                            Background="{StaticResource LiveStripBackgroundBrush}"
-                            BorderBrush="{StaticResource LiveStripBorderBrush}"
-                            BorderThickness="1" CornerRadius="10"
-                            Padding="14,8"
-                            AutomationProperties.Name="Writing now">
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                                <Ellipse Width="9" Height="9"
-                                         Fill="{StaticResource HealthyBrush}"
-                                         VerticalAlignment="Center" />
-                                <TextBlock Text="{x:Static loc:AdvancedViewCopy.LiveStripLabel}"
-                                           FontSize="11" FontWeight="Bold"
-                                           Margin="10,0,0,0"
-                                           VerticalAlignment="Center"
-                                           Foreground="{StaticResource MutedTextBrush}" />
-                                <TextBlock x:Name="LiveTotalText"
-                                           FontSize="17" FontWeight="Bold"
-                                           Margin="10,0,0,0"
-                                           VerticalAlignment="Center" />
-                            </StackPanel>
-                            <ItemsControl Grid.Column="1"
-                                          x:Name="LiveWritersList"
-                                          Margin="12,0,0,0"
-                                          VerticalAlignment="Center">
-                                <ItemsControl.ItemsPanel>
-                                    <ItemsPanelTemplate>
-                                        <WrapPanel />
-                                    </ItemsPanelTemplate>
-                                </ItemsControl.ItemsPanel>
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <StackPanel Orientation="Horizontal" Margin="0,0,12,0">
-                                            <TextBlock Text="{Binding RateText}"
-                                                       FontSize="12"
-                                                       VerticalAlignment="Center"
-                                                       Foreground="{StaticResource MutedTextBrush}" />
-                                            <TextBlock Text="idle"
-                                                       FontSize="12" FontWeight="Bold"
-                                                       Margin="5,0,0,0"
-                                                       VerticalAlignment="Center"
-                                                       Foreground="{StaticResource AmberLightBrush}"
-                                                       Visibility="{Binding IsWritingWhileIdle, Converter={StaticResource BoolToVisibilityConverter}}" />
-                                        </StackPanel>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                        </Grid>
-                    </Border>
-                </StackPanel>
+                <!-- Row 0: the "Writing now" live strip - who is writing at
+                     this instant; idle writers are amber (the composite idle
+                     signal). Hand-check round 2: the dashboard's own header
+                     chrome is gone - the shell's unified header row owns the
+                     brand and the way back - but the strip stays: it is live
+                     content, not chrome. -->
+                <Border Grid.Row="0"
+                        Margin="0,0,0,20"
+                        HorizontalAlignment="Left"
+                        Background="{StaticResource LiveStripBackgroundBrush}"
+                        BorderBrush="{StaticResource LiveStripBorderBrush}"
+                        BorderThickness="1" CornerRadius="10"
+                        Padding="14,8"
+                        AutomationProperties.Name="Writing now">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Ellipse Width="9" Height="9"
+                                     Fill="{StaticResource HealthyBrush}"
+                                     VerticalAlignment="Center" />
+                            <TextBlock Text="{x:Static loc:AdvancedViewCopy.LiveStripLabel}"
+                                       FontSize="11" FontWeight="Bold"
+                                       Margin="10,0,0,0"
+                                       VerticalAlignment="Center"
+                                       Foreground="{StaticResource MutedTextBrush}" />
+                            <TextBlock x:Name="LiveTotalText"
+                                       FontSize="17" FontWeight="Bold"
+                                       Margin="10,0,0,0"
+                                       VerticalAlignment="Center" />
+                        </StackPanel>
+                        <ItemsControl Grid.Column="1"
+                                      x:Name="LiveWritersList"
+                                      Margin="12,0,0,0"
+                                      VerticalAlignment="Center">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <WrapPanel />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,12,0">
+                                        <TextBlock Text="{Binding RateText}"
+                                                   FontSize="12"
+                                                   VerticalAlignment="Center"
+                                                   Foreground="{StaticResource MutedTextBrush}" />
+                                        <TextBlock Text="idle"
+                                                   FontSize="12" FontWeight="Bold"
+                                                   Margin="5,0,0,0"
+                                                   VerticalAlignment="Center"
+                                                   Foreground="{StaticResource AmberLightBrush}"
+                                                   Visibility="{Binding IsWritingWhileIdle, Converter={StaticResource BoolToVisibilityConverter}}" />
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </Grid>
+                </Border>
 
                 <!-- Drives grid: one card per drive (wear ring + figures, or
                      the HDD written-total fallback). Row 2 below carries the
                      named-devices section (code-review finding 7). -->
                 <ItemsControl Grid.Row="1" x:Name="DriveCardsList" Margin="0,0,0,14">
+                    <!-- Equal-width auto-fit columns (hand-check round 2): as
+                         many 264px-minimum columns as fit, each stretching to
+                         share the row - the card row spans the SAME content
+                         width as the panels below it, so their right edges
+                         align at any window size (the round-1 fixed-width
+                         WrapPanel stopped short of the bottom row). -->
                     <ItemsControl.ItemsPanel>
                         <ItemsPanelTemplate>
-                            <WrapPanel />
+                            <loc:AutoFitGridPanel />
                         </ItemsPanelTemplate>
                     </ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
+                            <!-- Hover over the CARD (not just the name slot)
+                                 drives the name marquee (hand-check round 2):
+                                 it rolls only while the mouse is over this
+                                 card and only when the name overflows; the
+                                 interface tag stays locked at the row's edge. -->
                             <Border Background="{StaticResource CardBackgroundBrush}"
                                     BorderBrush="{StaticResource CardBorderBrush}"
                                     BorderThickness="1" CornerRadius="12"
                                     Padding="16,18"
-                                    Width="264"
-                                    Margin="0,0,14,14"
-                                    AutomationProperties.Name="{Binding AutomationName}">
+                                    Margin="0,0,0,14"
+                                    AutomationProperties.Name="{Binding AutomationName}"
+                                    MouseEnter="Card_MouseEnter"
+                                    MouseLeave="Card_MouseLeave">
                                 <StackPanel>
                                     <!-- Head: letter + model + interface tag. The
-                                         model name rolls slowly when it does not
-                                         fit (marquee, hand-check round 1); the
-                                         interface tag stays LOCKED at the row's
-                                         edge - fixed, never scrolling. -->
+                                         model name rolls on hover when it does
+                                         not fit (marquee, hand-check round 2);
+                                         the interface tag stays LOCKED at the
+                                         row's edge - fixed, never scrolling. -->
                                     <Grid Margin="0,0,0,12">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="Auto" />
@@ -328,9 +311,12 @@
                                Margin="2,0,2,8"
                                Foreground="{StaticResource MutedTextBrush}" />
                     <ItemsControl x:Name="NamedDevicesList">
+                        <!-- Same equal-width auto-fit columns as the drive
+                             cards (hand-check round 2): the section spans the
+                             same content width as the panels below it. -->
                         <ItemsControl.ItemsPanel>
                             <ItemsPanelTemplate>
-                                <WrapPanel />
+                                <loc:AutoFitGridPanel />
                             </ItemsPanelTemplate>
                         </ItemsControl.ItemsPanel>
                         <ItemsControl.ItemTemplate>
@@ -339,14 +325,15 @@
                                         BorderBrush="{StaticResource CardBorderBrush}"
                                         BorderThickness="1" CornerRadius="12"
                                         Padding="16,18"
-                                        Width="264"
-                                        Margin="0,0,14,14"
-                                        AutomationProperties.Name="{Binding AutomationName}">
+                                        Margin="0,0,0,14"
+                                        AutomationProperties.Name="{Binding AutomationName}"
+                                        MouseEnter="Card_MouseEnter"
+                                        MouseLeave="Card_MouseLeave">
                                     <StackPanel>
                                         <!-- Head: device name + model + interface tag
-                                             (the model rolls when truncated, the tag
-                                             stays locked at the edge - as on the
-                                             drive cards). -->
+                                             (the model rolls on hover when
+                                             truncated, the tag stays locked at
+                                             the edge - as on the drive cards). -->
                                         <Grid Margin="0,0,0,12">
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="Auto" />
