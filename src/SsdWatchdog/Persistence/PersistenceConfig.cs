@@ -23,6 +23,24 @@ public sealed class PersistenceConfig
     public double ProcessMinuteWriteFloorBytes { get; init; } = 1_000_000;
 
     /// <summary>
+    /// A file-level (Deep-scan, ticket #23) row is recorded only when that
+    /// process wrote at least this many bytes to that file in that minute -
+    /// the file-tier analogue of <see cref="ProcessMinuteWriteFloorBytes"/>
+    /// (spec: "floor filtering in the spirit of v1's process-minute floor").
+    /// Same default (1 MB/min), independently tunable: the file tier's row
+    /// economics differ (per-file granularity, per-process top-N cap).
+    /// </summary>
+    public double FileWriteFloorBytes { get; init; } = 1_000_000;
+
+    /// <summary>
+    /// Per-process file cap for the file-tier rollups: at most this many
+    /// files per process per minute reach the store, smallest-bytes evicted
+    /// first (spec ticket #23: "~200 by bytes" so file-count explosions
+    /// cannot blow up the database).
+    /// </summary>
+    public int FileRollupTopFilesPerProcess { get; init; } = 200;
+
+    /// <summary>
     /// How often pending rollup rows reach the database in one batched
     /// transaction. Per-transaction overhead (WAL frames) dominates SQLite
     /// insert cost, so rows batch: 144 commits/day keeps the app's own write
@@ -51,6 +69,13 @@ public sealed class PersistenceConfig
     /// cumulative figure ("Y GB over N days", ticket #8) has history to sum.
     /// </summary>
     public int SelfFootprintRetentionDays { get; init; } = 730;
+
+    /// <summary>
+    /// File-level (Deep-scan) history: 14 days (spec ticket #23 / user story
+    /// 20: two weeks to investigate a Runaway writer - against 90 days for
+    /// process-minute; the attribution window is 24 h, two weeks is generous).
+    /// </summary>
+    public int FileMinuteRetentionDays { get; init; } = 14;
 
     public static PersistenceConfig Defaults { get; } = new();
 }
