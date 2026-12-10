@@ -2,6 +2,8 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IO;
 using System.IO.Pipes;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Text;
 using Microsoft.Diagnostics.Tracing;
 using Microsoft.Diagnostics.Tracing.Parsers;
@@ -135,12 +137,19 @@ public sealed class DeepScanCollector
                 Log($"logon-task registration: {(ok ? "ok" : "FAILED")} - {detail}");
             }
 
-            _pipeServer = new NamedPipeServerStream(
+            // NamedPipeServerStreamAcl.Create is the PUBLIC pipe-with-security
+            // factory (the NamedPipeServerStream constructor that takes a
+            // PipeSecurity is internal). See BuildPipeSecurity for why the
+            // security is explicit (cross-integrity connect).
+            _pipeServer = NamedPipeServerStreamAcl.Create(
                 DeepScanPipeProtocol.PipeName,
                 PipeDirection.InOut,
                 1,
                 PipeTransmissionMode.Byte,
-                PipeOptions.Asynchronous);
+                PipeOptions.Asynchronous,
+                4096,
+                4096,
+                BuildPipeSecurity());
 
             // The pump loop runs for the collector's whole life (buffer when no
             // client, stream when connected); the accept loop manages the client.
@@ -665,6 +674,32 @@ public sealed class DeepScanCollector
         byte[] bytes = Encoding.UTF8.GetBytes(DeepScanPipeProtocol.Serialize(message) + "\n");
         await pipe.WriteAsync(bytes);
         await pipe.FlushAsync();
+    }
+
+    /// <summary>
+    /// The collector-to-app pipe's security (ticket #24, hardware-verified).
+    /// The collector runs ELEVATED; the app that connects runs NON-elevated
+    /// (medium integrity), same user. A pipe created with the DEFAULT
+    /// (null) security inherits the elevated process's HIGH integrity label,
+    /// and Windows' "no-write-up" rule then denies the medium-IL app's connect
+    /// (hardware probe: "Access to the path is denied"). Creating the pipe with
+    /// an EXPLICIT security descriptor fixes both halves:
+    ///   - no integrity label is added, so the pipe carries none and the
+    ///     no-write-up rule does not apply across integrity levels;
+    ///   - the DACL grants the current user (the app's identity - the elevated
+    ///     and non-elevated tokens share the user SID) plus SYSTEM and
+    ///     Administrators, so the app - and only those - can connect.
+    /// Adapter code (Windows security, no unit surface); the cross-integrity
+    /// connect is verified by the hardware runs.
+    /// </summary>
+    private static PipeSecurity BuildPipeSecurity()
+    {
+        var security = new PipeSecurity();
+        const PipeAccessRights rights = PipeAccessRights.FullControl;
+        security.AddAccessRule(new PipeAccessRule(WindowsIdentity.GetCurrent().User!, rights, AccessControlType.Allow));
+        security.AddAccessRule(new PipeAccessRule(new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null), rights, AccessControlType.Allow));
+        security.AddAccessRule(new PipeAccessRule(new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null), rights, AccessControlType.Allow));
+        return security;
     }
 
     // ---------- cleanup ----------
