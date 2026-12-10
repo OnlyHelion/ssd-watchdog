@@ -49,8 +49,13 @@
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
 
-                <!-- Header: title + generated sub-line + the live strip. -->
-                <Grid Grid.Row="0" Margin="0,0,0,20">
+                <!-- Header: title + generated sub-line, with the live strip
+                     restacked BELOW them (hand-check round 1: the strip was
+                     right-aligned in the SAME cell as the title, so at tight
+                     widths it bled into "SSD Watchdog" and the HISTORY & WEAR
+                     line - vertical stacking never overlaps at any window
+                     size or content width). -->
+                <StackPanel Grid.Row="0" Margin="0,0,0,20">
                     <StackPanel HorizontalAlignment="Left">
                         <TextBlock Text="{x:Static loc:SimpleViewPlaceholder.BrandName}"
                                    FontSize="21" FontWeight="Bold" />
@@ -62,8 +67,8 @@
 
                     <!-- "Writing now": who is writing at this instant; idle
                          writers are amber (the composite idle signal). -->
-                    <Border HorizontalAlignment="Right"
-                            VerticalAlignment="Center"
+                    <Border Margin="0,12,0,0"
+                            HorizontalAlignment="Left"
                             Background="{StaticResource LiveStripBackgroundBrush}"
                             BorderBrush="{StaticResource LiveStripBorderBrush}"
                             BorderThickness="1" CornerRadius="10"
@@ -116,7 +121,7 @@
                             </ItemsControl>
                         </Grid>
                     </Border>
-                </Grid>
+                </StackPanel>
 
                 <!-- Drives grid: one card per drive (wear ring + figures, or
                      the HDD written-total fallback). Row 2 below carries the
@@ -137,18 +142,30 @@
                                     Margin="0,0,14,14"
                                     AutomationProperties.Name="{Binding AutomationName}">
                                 <StackPanel>
-                                    <!-- Head: letter + model + interface tag -->
-                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
-                                        <TextBlock Text="{Binding Drive}"
+                                    <!-- Head: letter + model + interface tag. The
+                                         model name rolls slowly when it does not
+                                         fit (marquee, hand-check round 1); the
+                                         interface tag stays LOCKED at the row's
+                                         edge - fixed, never scrolling. -->
+                                    <Grid Margin="0,0,0,12">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0"
+                                                   Text="{Binding Drive}"
                                                    FontSize="14" FontWeight="Bold"
-                                                   Foreground="{StaticResource AccentBlueBrush}" />
-                                        <TextBlock Text="{Binding ModelName}"
-                                                   FontSize="13" FontWeight="SemiBold"
-                                                   Margin="7,0,0,0"
-                                                   VerticalAlignment="Center"
-                                                   TextTrimming="CharacterEllipsis"
-                                                   Visibility="{Binding ModelName, Converter={StaticResource StringToVisibilityConverter}}" />
-                                        <Border BorderBrush="{StaticResource SubtleBorderBrush}"
+                                                   Foreground="{StaticResource AccentBlueBrush}"
+                                                   VerticalAlignment="Center" />
+                                        <loc:MarqueeText Grid.Column="1"
+                                                         Text="{Binding ModelName}"
+                                                         FontSize="13" FontWeight="SemiBold"
+                                                         Margin="7,0,0,0"
+                                                         VerticalAlignment="Center"
+                                                         Visibility="{Binding ModelName, Converter={StaticResource StringToVisibilityConverter}}" />
+                                        <Border Grid.Column="2"
+                                                BorderBrush="{StaticResource SubtleBorderBrush}"
                                                 BorderThickness="1" CornerRadius="4"
                                                 Padding="6,0" Margin="7,0,0,0"
                                                 VerticalAlignment="Center"
@@ -157,7 +174,7 @@
                                                        FontSize="10.5" FontWeight="Bold"
                                                        Foreground="{StaticResource MutedTextBrush}" />
                                         </Border>
-                                    </StackPanel>
+                                    </Grid>
 
                                     <!-- Gauge row: the ring numeral + ring (TBW
                                          path), or the written-total numeral
@@ -258,26 +275,38 @@
                                         </TextBlock.Style>
                                     </TextBlock>
 
-                                    <!-- Sparkrow: 7-day sparkline + today's figure. -->
+                                    <!-- Sparkrow: 7-day sparkline + today's figure.
+                                         Without two complete days of history the
+                                         line is replaced by the honest pending
+                                         note (hand-check round 1: a two-point
+                                         fragment read as a stray mark). -->
                                     <Border BorderBrush="{StaticResource CardBorderBrush}"
                                             BorderThickness="0,1,0,0"
                                             Padding="0,9,0,0" Margin="0,9,0,0"
                                             Visibility="{Binding HasTodayRate, Converter={StaticResource BoolToVisibilityConverter}}">
-                                        <StackPanel Orientation="Horizontal">
-                                            <Polyline Points="{Binding SparklinePoints}"
-                                                      Stroke="{StaticResource MutedTextBrush}"
-                                                      StrokeThickness="1.5"
-                                                      Width="70" Height="20"
-                                                      Stretch="None"
-                                                      VerticalAlignment="Center"
-                                                      Visibility="{Binding HasSparkline, Converter={StaticResource BoolToVisibilityConverter}}" />
-                                            <TextBlock FontSize="12" Margin="7,0,0,0" VerticalAlignment="Center">
-                                                <Run Text="{Binding TodayRateValue}" FontWeight="Bold"
-                                                     Foreground="{StaticResource PrimaryTextBrush}" />
-                                                <Run Text=" " />
-                                                <Run Text="{Binding TodayRateUnit}"
-                                                     Foreground="{StaticResource MutedTextBrush}" />
-                                            </TextBlock>
+                                        <StackPanel>
+                                            <StackPanel Orientation="Horizontal">
+                                                <Polyline Points="{Binding SparklinePoints}"
+                                                          Stroke="{StaticResource MutedTextBrush}"
+                                                          StrokeThickness="1.5"
+                                                          Width="70" Height="20"
+                                                          Stretch="None"
+                                                          Margin="0,0,7,0"
+                                                          VerticalAlignment="Center"
+                                                          Visibility="{Binding HasSparkline, Converter={StaticResource BoolToVisibilityConverter}}" />
+                                                <TextBlock FontSize="12" VerticalAlignment="Center">
+                                                    <Run Text="{Binding TodayRateValue}" FontWeight="Bold"
+                                                         Foreground="{StaticResource PrimaryTextBrush}" />
+                                                    <Run Text=" " />
+                                                    <Run Text="{Binding TodayRateUnit}"
+                                                         Foreground="{StaticResource MutedTextBrush}" />
+                                                </TextBlock>
+                                            </StackPanel>
+                                            <TextBlock Text="{Binding SparklineEmptyNote}"
+                                                       FontSize="12" TextWrapping="Wrap"
+                                                       Margin="0,4,0,0"
+                                                       Foreground="{StaticResource MutedTextBrush}"
+                                                       Visibility="{Binding SparklineEmptyNote, Converter={StaticResource StringToVisibilityConverter}}" />
                                         </StackPanel>
                                     </Border>
                                 </StackPanel>
@@ -314,18 +343,29 @@
                                         Margin="0,0,14,14"
                                         AutomationProperties.Name="{Binding AutomationName}">
                                     <StackPanel>
-                                        <!-- Head: device name + model + interface tag -->
-                                        <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
-                                            <TextBlock Text="{Binding DeviceName}"
+                                        <!-- Head: device name + model + interface tag
+                                             (the model rolls when truncated, the tag
+                                             stays locked at the edge - as on the
+                                             drive cards). -->
+                                        <Grid Margin="0,0,0,12">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0"
+                                                       Text="{Binding DeviceName}"
                                                        FontSize="14" FontWeight="Bold"
                                                        Foreground="{StaticResource AccentBlueBrush}"
                                                        VerticalAlignment="Center" />
-                                            <TextBlock Text="{Binding ModelName}"
-                                                       FontSize="13" FontWeight="SemiBold"
-                                                       Margin="7,0,0,0"
-                                                       VerticalAlignment="Center"
-                                                       Visibility="{Binding ModelName, Converter={StaticResource StringToVisibilityConverter}}" />
-                                            <Border BorderBrush="{StaticResource SubtleBorderBrush}"
+                                            <loc:MarqueeText Grid.Column="1"
+                                                             Text="{Binding ModelName}"
+                                                             FontSize="13" FontWeight="SemiBold"
+                                                             Margin="7,0,0,0"
+                                                             VerticalAlignment="Center"
+                                                             Visibility="{Binding ModelName, Converter={StaticResource StringToVisibilityConverter}}" />
+                                            <Border Grid.Column="2"
+                                                    BorderBrush="{StaticResource SubtleBorderBrush}"
                                                     BorderThickness="1" CornerRadius="4"
                                                     Padding="6,0" Margin="7,0,0,0"
                                                     VerticalAlignment="Center"
@@ -334,7 +374,7 @@
                                                            FontSize="10.5" FontWeight="Bold"
                                                            Foreground="{StaticResource MutedTextBrush}" />
                                             </Border>
-                                        </StackPanel>
+                                        </Grid>
 
                                         <!-- Ring numeral + ring: the drive cards'
                                              geometry (58px box, 7px stroke). -->
@@ -433,8 +473,16 @@
                         <StackPanel>
                             <TextBlock Text="{x:Static loc:AdvancedViewCopy.TopWritersHeading}"
                                        FontSize="12" FontWeight="Bold"
-                                       Margin="0,0,0,12"
+                                       Margin="0,0,0,4"
                                        Foreground="{StaticResource MutedTextBrush}" />
+                            <!-- The documented bar maximum (hand-check round 1:
+                                 the fraction bars must scale to a stated figure,
+                                 so a 0.0 GB/day row never reads as a full bar). -->
+                            <TextBlock x:Name="BarScaleNote"
+                                       FontSize="11.5"
+                                       Margin="0,0,0,10"
+                                       Foreground="{StaticResource MutedTextBrush}"
+                                       Visibility="Collapsed" />
                             <TextBlock x:Name="NoWritersNote"
                                        Text="{x:Static loc:AdvancedViewCopy.NoWritersNote}"
                                        FontSize="12.5" Margin="0,4,0,4"

@@ -64,6 +64,11 @@ public partial class AdvancedDashboard : UserControl
         WritersList.ItemsSource = data.Writers;
         NoWritersNote.Visibility = data.Writers.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
 
+        // The documented bar maximum (hand-check round 1): stated under the
+        // heading so every bar's fraction reads against a figure.
+        BarScaleNote.Text = AdvancedViewCopy.LeaderboardBarScaleNote(data.LeaderboardScaleGbPerDay);
+        BarScaleNote.Visibility = data.Writers.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+
         // Incident timeline (newest first).
         UpdateTimeline(snapshot.Timeline);
 

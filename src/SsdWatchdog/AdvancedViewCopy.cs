@@ -125,6 +125,14 @@ public static class AdvancedViewCopy
         ? (tbPerDay.ToString("0.0", CultureInfo.InvariantCulture), "TB/day now")
         : ((tbPerDay * 1000).ToString("0.#", CultureInfo.InvariantCulture), "GB/day now");
 
+    /// <summary>
+    /// Shown in place of a sparkline when the drive does not yet have two
+    /// complete days of history (hand-check round 1: a one-complete-day series
+    /// drew a two-point fragment - a line running down to a lone dot - which
+    /// read as a stray mark, not as history).
+    /// </summary>
+    public const string SparklinePendingNote = "No sparkline yet - it needs two full days of history.";
+
     // ---------- sparkline geometry ----------
 
     /// <summary>
@@ -249,6 +257,26 @@ public static class AdvancedViewCopy
     /// </summary>
     public static double BarFraction(double gbPerDay, double maxGbPerDay) =>
         maxGbPerDay <= 0 ? 0 : Math.Clamp(gbPerDay / maxGbPerDay, 0, 1);
+
+    /// <summary>
+    /// The bar scale's floor in GB/day. The scale is the top writer's figure,
+    /// but never less than this: a 0.04 GB/day top writer would otherwise fill
+    /// the whole track while its label rounds to 0.0 (hand-check round 1). The
+    /// floor keeps every "0.0" row at a visibly partial bar.
+    /// </summary>
+    public const double LeaderboardScaleFloorGbPerDay = 1.0;
+
+    /// <summary>The documented bar scale: the top writer's GB/day, floored.</summary>
+    public static double LeaderboardScaleGbPerDay(double maxGbPerDay) =>
+        Math.Max(maxGbPerDay, LeaderboardScaleFloorGbPerDay);
+
+    /// <summary>
+    /// The note under the leaderboard heading: it documents the bar maximum,
+    /// so every bar's fraction reads against a stated figure (the value-label
+    /// rule; hand-check round 1's homogeneity pass).
+    /// </summary>
+    public static string LeaderboardBarScaleNote(double scaleGbPerDay) =>
+        $"Each bar is that writer's share of {scaleGbPerDay.ToString("0.#", CultureInfo.InvariantCulture)} GB/day.";
 
     // ---------- incident timeline vocabulary ----------
 

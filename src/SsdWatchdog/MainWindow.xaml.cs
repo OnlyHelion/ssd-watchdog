@@ -25,8 +25,15 @@ public partial class MainWindow : Window
     /// <summary>The Simple view's window size.</summary>
     private static readonly Size SimpleViewSize = new(780, 540);
 
-    /// <summary>The Advanced view's window size (the A1 dashboard is wide).</summary>
-    private static readonly Size AdvancedViewSize = new(1180, 780);
+    /// <summary>
+    /// The Advanced view's window size (the A1 dashboard is wide). The width
+    /// carries FOUR drive cards per row on a 1080p-class screen (hand-check
+    /// round 1): 4 x 264 px cards + 3 x 14 px gaps = 1098 px of WrapPanel,
+    /// which this width leaves after the window chrome, the shell margins,
+    /// the scrollbar, and the dashboard margins. ResizeForView clamps to the
+    /// work area, so smaller screens never overflow.
+    /// </summary>
+    private static readonly Size AdvancedViewSize = new(1300, 780);
 
     private bool _allowClose;
     private string? _updateReleaseUrl;
