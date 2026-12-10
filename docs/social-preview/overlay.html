@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <title>social preview - real UI, fictional data</title>
 <style>
-  html, body { margin: 0; padding: 0; width: 1264px; height: 932px; overflow: hidden; position: relative; background: #0D1117; }
+  html, body { margin: 0; padding: 0; width: 1280px; height: 876px; overflow: hidden; position: relative; background: #0D1117; }
   img { position: absolute; left: 0; top: 0; }
   .patch { position: absolute; background: #161B22; }
   .patchstrip { position: absolute; background: rgb(18, 34, 29); }
@@ -17,36 +17,38 @@
 <body>
   <img src="crop.png">
 
-  <!-- WRITING NOW: fictional total + writer list (strip tint bg), replaces real total/process names -->
-  <div class="patchstrip" style="left:132px; top:74px; width:706px; height:34px;"></div>
+  <!-- WRITING NOW: fictional total + writer list (strip tint bg), replaces real total/process names.
+       The strip card auto-sizes to the live writer list; the patch right edge (crop x 868) sits
+       2px inside the strip card's right border as measured at shoot time (client x 878 vs border
+       880). Regenerate re-measures: regenerate.ps1 refuses to ship if the live list outgrows it. -->
+  <div class="patchstrip" style="left:132px; top:74px; width:737px; height:34px;"></div>
   <div class="newbold" style="left:139px; top:77px;">8.6 MB/s</div>
   <div class="newstrip" style="left:219px; top:79px;">CloudSync.exe 5.3 MB/s &nbsp;&nbsp;&nbsp;GameUpdater.exe 2.2 MB/s &nbsp;&nbsp;&nbsp;PhotoIndexer.exe 1.0 MB/s &nbsp;&nbsp;&nbsp;BackupRunner.exe 0.1 MB/s</div>
 
   <!-- row 1 model names -->
-  <div class="patch" style="left:50px; top:147px; width:182px; height:24px;"></div>
-  <div class="new" style="left:52px; top:150px;">Aurora X1 NVMe 1TB</div>
+  <div class="patch" style="left:52px; top:147px; width:172px; height:24px;"></div>
+  <div class="new" style="left:54px; top:150px;">Aurora X1 NVMe 1TB</div>
 
-  <div class="patch" style="left:360px; top:147px; width:150px; height:24px;"></div>
-  <div class="new" style="left:362px; top:150px;">Ironvault 2TB HDD</div>
+  <div class="patch" style="left:368px; top:147px; width:153px; height:24px;"></div>
+  <div class="new" style="left:370px; top:150px;">Ironvault 2TB HDD</div>
 
-  <div class="patch" style="left:670px; top:147px; width:170px; height:24px;"></div>
-  <div class="new" style="left:672px; top:150px;">Thunderhold 4TB HDD</div>
+  <div class="patch" style="left:679px; top:147px; width:149px; height:24px;"></div>
+  <div class="new" style="left:681px; top:150px;">Thunderhold 4TB HDD</div>
 
-  <div class="patch" style="left:984px; top:147px; width:196px; height:24px;"></div>
-  <div class="new" style="left:986px; top:150px;">Zephyr 500GB SATA</div>
+  <div class="patch" style="left:996px; top:147px; width:190px; height:24px;"></div>
+  <div class="new" style="left:998px; top:150px;">Zephyr 500GB SATA</div>
 
   <!-- row 2 model names -->
-  <div class="patch" style="left:50px; top:409px; width:204px; height:24px;"></div>
-  <div class="new" style="left:52px; top:412px;">Borealis 250GB SATA</div>
+  <div class="patch" style="left:52px; top:392px; width:190px; height:24px;"></div>
+  <div class="new" style="left:54px; top:395px;">Borealis 250GB SATA</div>
 
-  <div class="patch" style="left:364px; top:409px; width:200px; height:24px;"></div>
-  <div class="new" style="left:366px; top:412px;">Nimbus 2TB NVMe</div>
+  <div class="patch" style="left:371px; top:392px; width:201px; height:24px;"></div>
+  <div class="new" style="left:373px; top:395px;">Nimbus 2TB NVMe</div>
 
-  <!-- Top writers: fictional writer name for the 2nd row (chrome -> Cobalt) -->
-  <div class="patch" style="left:28px; top:834px; width:56px; height:22px;"></div>
-  <div class="newrow" style="left:33px; top:834px;">Cobalt</div>
-
-  <!-- Top writers: blank out the 3rd row sliver clipped by the window edge -->
-  <div class="patch" style="left:26px; top:920px; width:660px; height:12px;"></div>
+  <!-- Top writers: fictional writer name for the 2nd row (chrome -> Cobalt).
+       The crop cuts between the 2nd and 3rd writer rows, so the 3rd row
+       (a real process name) never enters the hero and needs no blank. -->
+  <div class="patch" style="left:34px; top:806px; width:58px; height:22px;"></div>
+  <div class="newrow" style="left:39px; top:806px;">Cobalt</div>
 </body>
 </html>
