@@ -82,6 +82,19 @@ public sealed class FileWriteAggregator
     /// </summary>
     public bool IsDegraded { get; private set; }
 
+    /// <summary>
+    /// Raised with the rows a commit just persisted (ticket #25's composition-
+    /// root feed: the App wires this to the engine's attribution window - the
+    /// collector's figures reach detection without the engine ever touching a
+    /// store). Raised on the aggregation gate's thread, right after the store
+    /// commit (a failing store still feeds the window: the rows are real
+    /// aggregation output, persistence is best-effort). Subscribers must be
+    /// fast and must not block (the engine's feed takes its own gate). The
+    /// rows are the same shape the store holds, so the window and the
+    /// persisted history never disagree.
+    /// </summary>
+    public event Action<IReadOnlyList<FileMinuteRollup>>? RowsCommitted;
+
     public void Report(DeepScanBatch batch)
     {
         lock (_gate)
@@ -255,6 +268,11 @@ public sealed class FileWriteAggregator
         var rows = _pendingFileRows.ToArray();
         _pendingFileRows.Clear();
         TryStore(() => _store.CommitFileRollups(rows));
+
+        // Ticket #25's feed: the committed rows also ride to the subscribers
+        // (the engine's attribution window) - a failing store still feeds the
+        // window (persistence is best-effort; the rows are real output).
+        RowsCommitted?.Invoke(rows);
     }
 
     /// <summary>
