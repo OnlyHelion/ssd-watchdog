@@ -96,11 +96,15 @@ public sealed class AdvancedViewData
     /// Enable action is in progress (ticket #12's refinement, the spinner
     /// round): the switched-off cards swap the [Enable] button for the
     /// spinner while it is true; null = never in progress.
+    /// <paramref name="attributionDegraded"/> (ticket #26): whether the loss
+    /// signal is dropping events right now - the timeline rows' standing
+    /// best-effort note switches to its degraded variant.
     /// </summary>
     public static AdvancedViewData Build(
         UiSnapshot snapshot,
         Func<string?, string?> softwareNoteFor,
-        Func<string, bool>? smartEnableInProgress = null)
+        Func<string, bool>? smartEnableInProgress = null,
+        bool attributionDegraded = false)
     {
         double leaderboardScale = ComputeLeaderboardScale(snapshot);
 
@@ -112,7 +116,7 @@ public sealed class AdvancedViewData
             NamedDevices = BuildNamedDevices(snapshot, smartEnableInProgress),
             Writers = BuildWriters(snapshot, leaderboardScale),
             LeaderboardScaleGbPerDay = leaderboardScale,
-            Incidents = BuildTimeline(snapshot.Timeline, softwareNoteFor, snapshot.Attribution),
+            Incidents = BuildTimeline(snapshot.Timeline, softwareNoteFor, snapshot.Attribution, attributionDegraded),
             Exposures = BuildExposures(snapshot.Result.Exposures),
             SelfFootprint = BuildSelfFootprint(snapshot),
         };
@@ -137,12 +141,16 @@ public sealed class AdvancedViewData
     /// projection - a daily-budget episode whose subject carries window data
     /// gains the top volumes + top files detail lines; no data (deep scan off,
     /// nothing in the window, or a non-budget episode) keeps today's
-    /// rendering.
+    /// rendering. <paramref name="degraded"/> (ticket #26): whether the loss
+    /// signal is dropping events right now - a row carrying file figures
+    /// rides the standing best-effort note, in its degraded variant when the
+    /// signal shows loss.
     /// </summary>
     public static IReadOnlyList<IncidentRowViewModel> BuildTimeline(
         IReadOnlyList<IncidentEpisode> timeline,
         Func<string?, string?> softwareNoteFor,
-        IReadOnlyList<ProcessAttribution>? attribution = null) =>
+        IReadOnlyList<ProcessAttribution>? attribution = null,
+        bool degraded = false) =>
         timeline
             .Select(episode =>
             {
@@ -155,6 +163,11 @@ public sealed class AdvancedViewData
                         ? attribution.FirstOrDefault(a => string.Equals(
                             a.ProcessName, episode.Subject, StringComparison.OrdinalIgnoreCase))
                         : null;
+
+                // Ticket #25's detail lines (null = no data = the row keeps
+                // today's rendering).
+                string? volumeDetail = AdvancedViewCopy.BudgetVolumeDetail(budgetAttribution);
+                string? fileDetail = AdvancedViewCopy.BudgetFileDetail(budgetAttribution);
 
                 return new IncidentRowViewModel
                 {
@@ -171,13 +184,143 @@ public sealed class AdvancedViewData
                     DotBrushKey = SeverityBrushKey(episode),
                     Title = AdvancedViewCopy.IncidentTitle(episode, softwareNoteFor(episode.SignatureId)),
                     Body = AdvancedViewCopy.IncidentBody(episode),
-                    VolumeDetail = AdvancedViewCopy.BudgetVolumeDetail(budgetAttribution),
-                    FileDetail = AdvancedViewCopy.BudgetFileDetail(budgetAttribution),
+                    VolumeDetail = volumeDetail,
+                    FileDetail = fileDetail,
+                    // Ticket #26: the standing best-effort note rides wherever
+                    // file figures show (user story 12); the loss signal
+                    // switches its wording (user story 13).
+                    BestEffortNote = volumeDetail is not null || fileDetail is not null
+                        ? AdvancedViewCopy.BestEffortNoteFor(degraded)
+                        : null,
                     LifecycleLine = AdvancedViewCopy.IncidentLifecycleLine(episode, AdvancedViewCopy.FormatTimelineTime),
                     IsOpen = episode.IsOpen,
                 };
             })
             .ToList();
+
+    // ---------- Deep-scan control (ticket #26) ----------
+
+    /// <summary>
+    /// Projects the control's state onto its view model: which button shows
+    /// (Enable while off, Disable while on, neither while a flow is in
+    /// flight), the status line (the flow's message, else the state's
+    /// honest status), and the degraded chip (the loss signal's, only while
+    /// enabled - the signal only exists while attribution runs).
+    /// </summary>
+    public static DeepScanControlViewModel BuildDeepScanControl(DeepScanControlState state)
+    {
+        string status = state.Message
+            ?? (state.IsBusy
+                ? AdvancedViewCopy.DeepScanBusyFallbackStatus
+                : !state.IsEnabled
+                    ? AdvancedViewCopy.DeepScanOffDisclosure
+                    : state.IsConnected
+                        ? AdvancedViewCopy.DeepScanOnStatus
+                        : AdvancedViewCopy.DeepScanOnNotRunningStatus);
+
+        return new DeepScanControlViewModel
+        {
+            HeadingText = AdvancedViewCopy.DeepScanHeading,
+            StatusText = status,
+            ShowEnableButton = !state.IsEnabled && !state.IsBusy,
+            ShowDisableButton = state.IsEnabled && !state.IsBusy,
+            ShowDegradedChip = state.IsDegraded && state.IsEnabled,
+            DegradedChipText = AdvancedViewCopy.ChipAttributionDegraded,
+            DegradedChipUiaName = AdvancedViewCopy.ChipAttributionDegradedUiaName,
+            EnableButtonLabel = AdvancedViewCopy.DeepScanEnableButtonLabel,
+            EnableButtonUiaName = AdvancedViewCopy.DeepScanEnableUiaName,
+            DisableButtonLabel = AdvancedViewCopy.DeepScanDisableButtonLabel,
+            DisableButtonUiaName = AdvancedViewCopy.DeepScanDisableUiaName,
+        };
+    }
+
+    // ---------- writer drill-down (ticket #26) ----------
+
+    /// <summary>
+    /// Finds the attribution projection for one leaderboard row (ticket
+    /// #26's drill-down join). The rows carry the PDH instance name
+    /// ("chrome#23"); the attribution window's keys are the collector's
+    /// base process names ("chrome", lowercased). The join therefore
+    /// normalises the row name first (the "#N" instance suffix and the
+    /// ".exe" - SignatureMatcher.NormalizeProcessName) and compares
+    /// case-insensitively, like every other process-name join in the app.
+    ///
+    /// KNOWN LIMITATION (handed over by #25, unfixable in this ticket's
+    /// scope): several instances of one family ("chrome#1", "chrome#23")
+    /// resolve to the SAME family-wide attribution figures - per-instance
+    /// splitting would need the collector's pid-to-instance mapping, which
+    /// is the collector's territory (#24/#25), not the view's. The coping
+    /// is honest: every row of a family shows the family's file detail.
+    /// </summary>
+    public static ProcessAttribution? FindAttributionForWriter(
+        IReadOnlyList<ProcessAttribution> attributions,
+        string writerName)
+    {
+        string normalized = SignatureMatcher.NormalizeProcessName(writerName);
+        return attributions.FirstOrDefault(a =>
+            string.Equals(a.ProcessName, normalized, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    /// Projects one clicked writer's drill-down (user stories 9-11): which
+    /// files and volumes its writes land on, in the leaderboard's file
+    /// units, with the standing best-effort note (the loss signal switching
+    /// its wording). No in-window data: the honest empty state naming the
+    /// writer - plus the enable hint while Deep scan is OFF (what the
+    /// feature would show); allowlisted writers are attributed like any
+    /// other writer, so their drill-down shows like any other's
+    /// ("suppressed, not hidden").
+    /// </summary>
+    public static WriterDrillDownViewModel BuildDrillDown(
+        string writerName,
+        ProcessAttribution? attribution,
+        bool deepScanEnabled,
+        bool degraded)
+    {
+        bool hasData = attribution is not null
+            && (attribution.Volumes.Count > 0 || attribution.Files.Count > 0);
+
+        if (!hasData)
+        {
+            return new WriterDrillDownViewModel
+            {
+                WriterName = writerName,
+                Title = AdvancedViewCopy.DrillDownTitle(writerName),
+                HasData = false,
+                NoDataNote = AdvancedViewCopy.DrillDownNoDataNote(writerName),
+                EnableHint = deepScanEnabled ? null : AdvancedViewCopy.DrillDownEnableHint,
+            };
+        }
+
+        // Unreachable with the guard above, but the compiler does not know it.
+        ProcessAttribution data = attribution!;
+
+        IReadOnlyList<DrillDownFileRowViewModel> files = data.Files
+            .Take(AdvancedViewCopy.DrillDownMaxFiles)
+            .Select(f => new DrillDownFileRowViewModel
+            {
+                FilePath = f.FilePath,
+                BytesText = AdvancedViewCopy.FormatAttributionBytes(f.WriteBytes),
+            })
+            .ToList();
+
+        return new WriterDrillDownViewModel
+        {
+            WriterName = writerName,
+            Title = AdvancedViewCopy.DrillDownTitle(writerName),
+            HasData = true,
+            WindowNote = AdvancedViewCopy.DrillDownWindowNote,
+            VolumesHeading = data.Volumes.Count > 0 ? AdvancedViewCopy.DrillDownVolumesHeading : null,
+            VolumesText = AdvancedViewCopy.DrillDownVolumesText(data.Volumes),
+            FilesHeading = files.Count > 0 ? AdvancedViewCopy.DrillDownFilesHeading : null,
+            Files = files,
+            FilesShownNote = data.Files.Count > files.Count
+                ? AdvancedViewCopy.DrillDownFilesShownNote(files.Count, data.Files.Count)
+                : null,
+            IsDegraded = degraded,
+            BestEffortNote = AdvancedViewCopy.BestEffortNoteFor(degraded),
+        };
+    }
 
     // ---------- live strip ("Writing now") ----------
 
@@ -757,6 +900,114 @@ public sealed class AdvancedViewData
     private static string Normalize(string processName) => SignatureMatcher.NormalizeProcessName(processName);
 }
 
+/// <summary>
+/// The Deep-scan control's resolved state (ticket #26): the App reads it
+/// from the controller at projection time (the resolver pattern - the
+/// state lives on the controller's connection loop, not the monitor
+/// thread's snapshot). <paramref name="Message"/> is the last flow's
+/// plain-language outcome (null while none): it overrides the state
+/// status - the user just clicked.
+/// </summary>
+public sealed record DeepScanControlState(
+    bool IsEnabled,
+    bool IsConnected,
+    bool IsDegraded,
+    bool IsBusy,
+    string? Message);
+
+/// <summary>The Deep-scan control's presented state (the projection's
+/// output; the XAML binds to it, the click raises the toggle event up -
+/// the App owns the flows, the SmartEnable precedent).</summary>
+public sealed class DeepScanControlViewModel
+{
+    public string HeadingText { get; init; } = string.Empty;
+
+    public string StatusText { get; init; } = string.Empty;
+
+    public bool ShowEnableButton { get; init; }
+
+    public bool ShowDisableButton { get; init; }
+
+    public bool ShowDegradedChip { get; init; }
+
+    public string DegradedChipText { get; init; } = string.Empty;
+
+    public string DegradedChipUiaName { get; init; } = string.Empty;
+
+    public string EnableButtonLabel { get; init; } = string.Empty;
+
+    public string EnableButtonUiaName { get; init; } = string.Empty;
+
+    public string DisableButtonLabel { get; init; } = string.Empty;
+
+    public string DisableButtonUiaName { get; init; } = string.Empty;
+}
+
+/// <summary>One file row of the writer drill-down (ticket #26).</summary>
+public sealed class DrillDownFileRowViewModel
+{
+    public required string FilePath { get; init; }
+
+    /// <summary>The figure in the leaderboard's file units (GB above 1 GB,
+    /// MB below - <see cref="AdvancedViewCopy.FormatAttributionBytes"/>).</summary>
+    public required string BytesText { get; init; }
+
+    public string AutomationName => $"{FilePath} {BytesText}";
+
+    public override string ToString() => AutomationName;
+}
+
+/// <summary>
+/// One clicked writer's drill-down (ticket #26): the panel inside the
+/// Top-writers card - the writer's volumes and files over the rolling
+/// window, the standing best-effort note, and the honest empty state.
+/// </summary>
+public sealed class WriterDrillDownViewModel
+{
+    public required string WriterName { get; init; }
+
+    public string Title { get; init; } = string.Empty;
+
+    public bool HasData { get; init; }
+
+    /// <summary>The figure basis ("Last 24 hours"), only with data.</summary>
+    public string? WindowNote { get; init; }
+
+    public string? VolumesHeading { get; init; }
+
+    public string? VolumesText { get; init; }
+
+    public string? FilesHeading { get; init; }
+
+    public IReadOnlyList<DrillDownFileRowViewModel> Files { get; init; } = [];
+
+    /// <summary>The honest cap note when the file list was cut (never a
+    /// silent drop); null when the whole list fits.</summary>
+    public string? FilesShownNote { get; init; }
+
+    /// <summary>The loss signal's state (the panel's note wording
+    /// follows it).</summary>
+    public bool IsDegraded { get; init; }
+
+    /// <summary>The standing best-effort note (empty without figures -
+    /// the XAML hides it on null/empty).</summary>
+    public string BestEffortNote { get; init; } = string.Empty;
+
+    /// <summary>The honest empty state (only without data).</summary>
+    public string? NoDataNote { get; init; }
+
+    /// <summary>The enable hint (only without data AND Deep scan off).</summary>
+    public string? EnableHint { get; init; }
+
+    public string CloseButtonLabel { get; init; } = AdvancedViewCopy.DrillDownCloseButtonLabel;
+
+    public string CloseButtonUiaName { get; init; } = AdvancedViewCopy.DrillDownCloseUiaName;
+
+    public string AutomationName => Title;
+
+    public override string ToString() => AutomationName;
+}
+
 /// <summary>One "Writing now" strip entry (ticket #8).</summary>
 public sealed class LiveWriterViewModel
 {
@@ -1073,6 +1324,14 @@ public sealed class IncidentRowViewModel
     /// the window carries data; null otherwise (see <see cref="VolumeDetail"/>).
     /// </summary>
     public string? FileDetail { get; init; }
+
+    /// <summary>
+    /// The standing best-effort note (ticket #26, user story 12): renders
+    /// wherever file figures show - on this row, when its attribution detail
+    /// does; the loss signal switches its wording (user story 13). Null
+    /// without figures (the row keeps today's rendering).
+    /// </summary>
+    public string? BestEffortNote { get; init; }
 
     public required string LifecycleLine { get; init; }
 
