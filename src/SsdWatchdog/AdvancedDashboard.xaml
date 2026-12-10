@@ -134,7 +134,17 @@
                                          model name rolls on hover when it does
                                          not fit (marquee, hand-check round 2);
                                          the interface tag stays LOCKED at the
-                                         row's edge - fixed, never scrolling. -->
+                                         row's edge - fixed, never scrolling.
+                                         Hand-check r5b (ticket #8): the head
+                                         reclaims 6 px for the name slot - the
+                                         letter/name and name/chip gaps give up
+                                         2 px each (7 -> 5) and the chip's inner
+                                         padding 2 px (6 -> 5 per side) - so a
+                                         borderline name ("Samsung SSD 990 EVO
+                                         Plus 2TB", ~188 px) FITS at the default
+                                         geometry; the rest-state ellipsis is
+                                         only the safety net for genuinely long
+                                         names. -->
                                     <Grid Margin="0,0,0,12">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="Auto" />
@@ -149,13 +159,13 @@
                                         <loc:MarqueeText Grid.Column="1"
                                                          Text="{Binding ModelName}"
                                                          FontSize="13" FontWeight="SemiBold"
-                                                         Margin="7,0,0,0"
+                                                         Margin="5,0,0,0"
                                                          VerticalAlignment="Center"
                                                          Visibility="{Binding ModelName, Converter={StaticResource StringToVisibilityConverter}}" />
                                         <Border Grid.Column="2"
                                                 BorderBrush="{StaticResource SubtleBorderBrush}"
                                                 BorderThickness="1" CornerRadius="4"
-                                                Padding="6,0" Margin="7,0,0,0"
+                                                Padding="5,0" Margin="5,0,0,0"
                                                 VerticalAlignment="Center"
                                                 Visibility="{Binding InterfaceTag, Converter={StaticResource StringToVisibilityConverter}}">
                                             <TextBlock Text="{Binding InterfaceTag}"
@@ -338,7 +348,12 @@
                                         <!-- Head: device name + model + interface tag
                                              (the model rolls on hover when
                                              truncated, the tag stays locked at
-                                             the edge - as on the drive cards). -->
+                                             the edge - as on the drive cards).
+                                             Hand-check r5b (ticket #8): the same
+                                             6 px the drive heads reclaim for the
+                                             name slot (gaps 7 -> 5, chip padding
+                                             6 -> 5 per side) keeps this head's
+                                             proportions in step. -->
                                         <Grid Margin="0,0,0,12">
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="Auto" />
@@ -353,13 +368,13 @@
                                             <loc:MarqueeText Grid.Column="1"
                                                              Text="{Binding ModelName}"
                                                              FontSize="13" FontWeight="SemiBold"
-                                                             Margin="7,0,0,0"
+                                                             Margin="5,0,0,0"
                                                              VerticalAlignment="Center"
                                                              Visibility="{Binding ModelName, Converter={StaticResource StringToVisibilityConverter}}" />
                                             <Border Grid.Column="2"
                                                     BorderBrush="{StaticResource SubtleBorderBrush}"
                                                     BorderThickness="1" CornerRadius="4"
-                                                    Padding="6,0" Margin="7,0,0,0"
+                                                    Padding="5,0" Margin="5,0,0,0"
                                                     VerticalAlignment="Center"
                                                     Visibility="{Binding InterfaceTag, Converter={StaticResource StringToVisibilityConverter}}">
                                                 <TextBlock Text="{Binding InterfaceTag}"
