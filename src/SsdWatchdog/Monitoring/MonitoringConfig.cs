@@ -29,8 +29,12 @@ public sealed class MonitoringConfig
     public TimeSpan SmartSamplingInterval { get; init; } = TimeSpan.FromHours(1);
 
     /// <summary>Delay before the first SMART sample after start-up, so it never
-    /// competes with start-up (the write-rate sampler primes first).</summary>
-    public TimeSpan SmartInitialSampleDelay { get; init; } = TimeSpan.FromSeconds(10);
+    /// competes with start-up (the write-rate sampler primes first). 30 s, not
+    /// 10: the first cycle is when transient read failures cluster (ticket
+    /// #11's evidence - both unreadable first cycles were the +10 s one); a
+    /// longer settle gives the system room, and the loop's in-cycle retry
+    /// covers what still slips through.</summary>
+    public TimeSpan SmartInitialSampleDelay { get; init; } = TimeSpan.FromSeconds(30);
 
     /// <summary>
     /// How often the exposure scan re-runs (ticket #4). The first run happens

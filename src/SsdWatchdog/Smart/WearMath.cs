@@ -77,7 +77,10 @@ internal static class WearMath
             UncorrectableSectors: FindRawValue(snapshot, 198),
             SpareAvailablePercent: snapshot.SpareAvailablePercent,
             ModelName: snapshot.ModelName,
-            Protocol: snapshot.Protocol);
+            Protocol: snapshot.Protocol,
+            // Ticket #12: the report's smart_support state rides the wear info
+            // untouched - the copy seams decide what it means for the line.
+            SmartSupport: snapshot.SmartSupport);
     }
 
     /// <summary>Decimal terabyte (10^12 bytes) - TBW ratings are decimal, per the ledger.</summary>

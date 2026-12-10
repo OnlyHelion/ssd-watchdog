@@ -228,6 +228,26 @@ public static class AdvancedViewCopy
     /// <summary>Shown on a drive card when SMART could not be read this cycle.</summary>
     public const string WearUnavailableNote = "SMART could not be read for this drive.";
 
+    /// <summary>Shown on a drive card when the report says SMART is switched
+    /// off on the drive itself (ticket #12) - a stable drive-level state, not
+    /// a read failure. The jargon rule's one exception: the user's own words
+    /// for the state, plus the one command that turns it back on (the app
+    /// itself never runs it: read-only, unelevated, spec).</summary>
+    public const string SmartDisabledNote =
+        "SMART is switched off on this drive. It can be enabled from an elevated prompt (smartctl -s on <device>) or the vendor tool.";
+
+    /// <summary>
+    /// The note for a drive whose SMART could not be read this cycle: the
+    /// switched-off note when the report said SMART is disabled on the drive
+    /// itself (ticket #12), the generic read-failure note otherwise. The
+    /// decision lives here at the copy seam so both card builders (drive
+    /// cards and named-device cards) say the same thing.
+    /// </summary>
+    public static string WearUnavailableNoteFor(WearInfo wear) =>
+        wear.SmartSupport == SmartSupportState.Disabled
+            ? SmartDisabledNote
+            : WearUnavailableNote;
+
     /// <summary>Shown on a drive card when SMART reports nothing numeric (no percentage, no totals).</summary>
     public const string NoWearFiguresNote = "No wear figures reported for this drive.";
 

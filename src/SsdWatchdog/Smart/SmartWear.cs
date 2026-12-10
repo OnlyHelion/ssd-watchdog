@@ -8,6 +8,34 @@ public enum SmartDeviceProtocol
     Ata,
 }
 
+/// <summary>
+/// What the smartctl report says about SMART support on the drive itself - the
+/// envelope's <c>smart_support</c> block (available + enabled). Distinct from
+/// <see cref="SmartDeviceSnapshot.IsReadable"/>: a drive can be supported and
+/// enabled yet unreadable this cycle (device busy, timeout - a transient read
+/// failure), and a drive can report support it has switched off at the drive
+/// level (factory default or user choice). Ticket #12.
+/// </summary>
+public enum SmartSupportState
+{
+    /// <summary>The report did not say (no smart_support block, or a field missing
+    /// from it - older smartctl or a non-standard device). Never assume more.</summary>
+    Unknown,
+
+    /// <summary>SMART is supported and enabled on the drive.</summary>
+    Enabled,
+
+    /// <summary>SMART is supported but switched off at the drive level. The state
+    /// is stable - it does not heal on its own; an elevated 'smartctl -s on' or the
+    /// drive vendor's tool turns it back on (the app itself never does: read-only,
+    /// unelevated, ticket #12).</summary>
+    Disabled,
+
+    /// <summary>The drive/controller reports no SMART support at all
+    /// (available=false): switching nothing on would help.</summary>
+    Unsupported,
+}
+
 /// <summary>Which signal produced a drive's wear percentage (null when no signal exists).</summary>
 public enum WearSource
 {
@@ -75,6 +103,10 @@ public readonly record struct SmartAttribute(int Id, string Name, int Normalized
 /// <param name="CriticalWarning">NVMe critical_warning bits (0 = none).</param>
 /// <param name="MediaErrors">NVMe media_errors count.</param>
 /// <param name="Attributes">ATA attribute table (empty for NVMe devices).</param>
+/// <param name="SmartSupport">What the report says about SMART support on the drive
+/// itself (the envelope's smart_support block). Defaults to
+/// <see cref="SmartSupportState.Unknown"/> - a read that produced no report
+/// (no output, unparseable JSON) never claims more than it saw.</param>
 public sealed record SmartDeviceSnapshot(
     string DeviceName,
     string ModelName,
@@ -94,7 +126,8 @@ public sealed record SmartDeviceSnapshot(
     int? SpareAvailablePercent = null,
     int? CriticalWarning = null,
     long? MediaErrors = null,
-    IReadOnlyList<SmartAttribute>? Attributes = null);
+    IReadOnlyList<SmartAttribute>? Attributes = null,
+    SmartSupportState SmartSupport = SmartSupportState.Unknown);
 
 /// <summary>
 /// One SMART reading bound to the Simple view's drive letter, when the physical
@@ -129,6 +162,10 @@ public sealed record SmartWearObservation(string? Drive, SmartDeviceSnapshot Sna
 /// <param name="Protocol">The device's transport protocol as smartctl reported it
 /// (ticket #8: the Advanced view's drive cards show the interface tag). Unknown
 /// when the reader could not determine it.</param>
+/// <param name="SmartSupport">What the report said about SMART support on the
+/// drive itself (ticket #12). The wear lines use it to tell a drive-level
+/// "switched off" state apart from a genuine read failure; it rides along with
+/// the wear info so both views' copy seams can decide.</param>
 public sealed record WearInfo(
     bool SmartAvailable,
     WearSource Source,
@@ -143,7 +180,8 @@ public sealed record WearInfo(
     long? UncorrectableSectors,
     int? SpareAvailablePercent,
     string ModelName,
-    SmartDeviceProtocol Protocol = SmartDeviceProtocol.Unknown);
+    SmartDeviceProtocol Protocol = SmartDeviceProtocol.Unknown,
+    SmartSupportState SmartSupport = SmartSupportState.Unknown);
 
 /// <summary>
 /// Per-device wear as the engine last computed it - the exposure surface for the

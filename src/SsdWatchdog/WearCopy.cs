@@ -18,6 +18,14 @@ public static class WearCopy
     /// <summary>Shown when SMART could not be read for this drive this cycle.</summary>
     public const string UnavailableLine = "Drive health can't be read for this drive.";
 
+    /// <summary>Shown when the report says SMART is switched off on the drive
+    /// itself (ticket #12). The jargon rule's one exception: these are the
+    /// user's own words for the state, and the enable command is the one piece
+    /// of jargon the ticket requires - the app itself never runs it (spec:
+    /// read-only, unelevated).</summary>
+    public const string SmartDisabledLine =
+        "SMART is switched off on this drive. It can be enabled from an elevated prompt (smartctl -s on <device>) or the vendor tool.";
+
     /// <summary>Shown when less than 1% of the rated write life is used.</summary>
     public const string BarelyUsedLine = "This drive has barely used any of its rated write life.";
 
@@ -37,7 +45,12 @@ public static class WearCopy
     {
         if (!wear.SmartAvailable)
         {
-            return UnavailableLine;
+            // Ticket #12: a drive whose SMART is switched off at the drive
+            // level is not a read failure - say what the report said, and the
+            // way back. Everything else unreadable keeps the generic line.
+            return wear.SmartSupport == SmartSupportState.Disabled
+                ? SmartDisabledLine
+                : UnavailableLine;
         }
 
         if (wear.PercentOfRatedEndurance is { } percent)

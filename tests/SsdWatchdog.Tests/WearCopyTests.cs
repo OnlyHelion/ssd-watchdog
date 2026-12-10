@@ -15,7 +15,8 @@ public class WearCopyTests
         double? percent = null,
         WearSource source = WearSource.None,
         double? writtenTb = null,
-        bool? healthPassed = null) => new(
+        bool? healthPassed = null,
+        SmartSupportState smartSupport = SmartSupportState.Unknown) => new(
             SmartAvailable: smartAvailable,
             Source: source,
             PercentOfRatedEndurance: percent,
@@ -28,13 +29,28 @@ public class WearCopyTests
             PendingSectors: null,
             UncorrectableSectors: null,
             SpareAvailablePercent: null,
-            ModelName: "Test Drive");
+            ModelName: "Test Drive",
+            SmartSupport: smartSupport);
 
     [Fact]
     public void UnreadableDriveSaysHealthCannotBeRead()
     {
         string line = Assert.IsType<string>(WearCopy.WearSentence(Wear(smartAvailable: false)));
         Assert.Contains("can't be read", line, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void SmartSwitchedOffSaysSoAndPointsTheWayBack()
+    {
+        // Ticket #12: when the report says SMART is switched off on the drive
+        // itself, the row says so in plain language and points at the two
+        // ways back on - an elevated prompt (the one command) or the vendor
+        // tool. The generic "can't be read" line stays for genuine failures.
+        string line = Assert.IsType<string>(WearCopy.WearSentence(
+            Wear(smartAvailable: false, smartSupport: SmartSupportState.Disabled)));
+        Assert.Contains("SMART is switched off on this drive", line, StringComparison.Ordinal);
+        Assert.Contains("smartctl -s on", line, StringComparison.Ordinal);
+        Assert.DoesNotContain("can't be read", line, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
@@ -99,12 +115,18 @@ public class WearCopyTests
     {
         // Spec's Simple-view plain-language rule: no "TBW", no "SMART", no
         // jargon - the row must read as plain English to a non-technical user.
+        // Ticket #12's one exception: the switched-off line is the user's own
+        // wording ("SMART is switched off on this drive") and must name the
+        // one command that turns it back on - no jargon beyond the command.
         string[] jargon =
         [
             "TBW", "SMART", "smartctl", "endurance", "Signature", "idle write rate",
             "idle rate", "PDH", "ETW", "anomaly", "anomalies", "threshold", "telemetry",
             "rollup", "incident", "allowlist", "Exposure scan", "budget",
         ];
+
+        string smartDisabledLine = WearCopy.WearSentence(
+            Wear(smartAvailable: false, smartSupport: SmartSupportState.Disabled))!;
 
         string[] allLines =
         [
@@ -115,12 +137,18 @@ public class WearCopyTests
             WearCopy.WearSentence(Wear(writtenTb: 60.07))!,
             WearCopy.WearSentence(Wear(healthPassed: false))!,
             WearCopy.WearSentence(Wear(healthPassed: true))!,
+            smartDisabledLine,
         ];
 
         foreach (var line in allLines)
         {
             foreach (var term in jargon)
             {
+                if (line == smartDisabledLine && term is "SMART" or "smartctl")
+                {
+                    continue; // ticket #12: the drive's state and the one command are the words required
+                }
+
                 Assert.DoesNotContain(term, line, StringComparison.OrdinalIgnoreCase);
             }
         }
