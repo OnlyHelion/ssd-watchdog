@@ -412,9 +412,13 @@ public static class AdvancedViewCopy
         ? (bytes / 1_000_000_000).ToString("0.0", CultureInfo.InvariantCulture)
         : (bytes / 1_000_000).ToString("0.0", CultureInfo.InvariantCulture);
 
-    /// <summary>Today's figure's unit label.</summary>
+    /// <summary>
+    /// Today's figure's unit label: a TODAY TOTAL, not a rate (issue #8
+    /// follow-up - "MB/day" read like a rate; the Simple-view footer's
+    /// "MB today" phrasing is the honest one).
+    /// </summary>
     public static string FootprintTodayUnit(double bytes) =>
-        bytes >= 1_000_000_000 ? "GB/day" : "MB/day";
+        bytes >= 1_000_000_000 ? "GB today" : "MB today";
 
     /// <summary>The cumulative Self-footprint numeral (the stored daily totals).</summary>
     public static string FootprintTotalValue(double bytes) => bytes >= 1_000_000_000

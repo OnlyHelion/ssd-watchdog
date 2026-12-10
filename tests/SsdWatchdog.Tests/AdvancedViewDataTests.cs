@@ -22,7 +22,9 @@ public class AdvancedViewDataTests
         IReadOnlyList<DeviceWearReport>? deviceWearReports = null,
         IReadOnlyList<string>? idleWritersNow = null,
         IReadOnlyList<DriveDayRollup>? driveDays = null,
-        IReadOnlyList<DriveStatus>? driveStatuses = null) =>
+        IReadOnlyList<DriveStatus>? driveStatuses = null,
+        long? selfFootprintTodayBytes = null,
+        IReadOnlyList<SelfFootprintDay>? selfFootprintDays = null) =>
         new(
             new DetectionResult(DateTimeOffset.UtcNow, [], [], driveStatuses ?? [])
             {
@@ -32,12 +34,12 @@ public class AdvancedViewDataTests
                 IdleWritersNow = idleWritersNow ?? [],
             },
             true,
-            null,
+            selfFootprintTodayBytes,
             live,
             totals,
             [],
             driveDays ?? [],
-            [],
+            selfFootprintDays ?? [],
             deviceWearReports ?? []);
 
     [Fact]
@@ -798,5 +800,128 @@ public class AdvancedViewDataTests
         Assert.Equal("SMART is switched off on this drive", target.NoteText); // the sentence stays...
         Assert.False(target.ShowSmartEnableButton); // ...the button is gone...
         Assert.True(target.ShowSmartEnableSpinner); // ...the spinner takes its place.
+    }
+
+    // ---------- Self-footprint figures (ticket #8 follow-up: day-1 dedupe) ----------
+
+    /// <summary>Today's stored-day key - the same basis the meter persists on
+    /// (SelfFootprintMeter.PersistNow -> SelfFootprintAccumulator.LocalDayStart).</summary>
+    private static long TodayDayKey() =>
+        SelfFootprintAccumulator.LocalDayStart(DateTimeOffset.Now).ToUnixTimeSeconds();
+
+    [Fact]
+    public void DayOneShowsOnlyTodaysFigure()
+    {
+        // Issue #8 follow-up: on day 1 the stored history is (at most) today's
+        // own row - the cumulative would repeat today's figure (the user saw
+        // "0.7 MB/day" + "0.7 MB / 1 day"). The cumulative panel stays hidden;
+        // the card carries exactly one figure.
+        long todayKey = TodayDayKey();
+
+        var data = AdvancedViewData.Build(
+            Snapshot(NoLive, [],
+                selfFootprintTodayBytes: 700_000,
+                selfFootprintDays: [new SelfFootprintDay(todayKey, 700_000)]),
+            _ => null);
+
+        SelfFootprintViewModel footprint = data.SelfFootprint;
+        Assert.True(footprint.HasToday);
+        Assert.False(footprint.HasTotal); // the duplicate figure is gone
+        Assert.Equal("0.7", footprint.TodayValue);
+        Assert.Equal("MB today", footprint.TodayUnit);
+    }
+
+    [Fact]
+    public void DayOneBeforeTheFirstFlushShowsOnlyTodaysFigure()
+    {
+        // Fresh install before the meter's first persist: no stored days yet -
+        // today's figure alone (the cumulative has nothing to say).
+        var data = AdvancedViewData.Build(
+            Snapshot(NoLive, [],
+                selfFootprintTodayBytes: 700_000,
+                selfFootprintDays: []),
+            _ => null);
+
+        Assert.True(data.SelfFootprint.HasToday);
+        Assert.False(data.SelfFootprint.HasTotal);
+    }
+
+    [Fact]
+    public void SecondStoredDayShowsTheCumulativeBesideToday()
+    {
+        // Day 2+: the cumulative carries new information (a second stored day)
+        // - it shows, with the day-count unit, beside today's figure.
+        long todayKey = TodayDayKey();
+
+        var data = AdvancedViewData.Build(
+            Snapshot(NoLive, [],
+                selfFootprintTodayBytes: 700_000,
+                selfFootprintDays:
+                [
+                    new SelfFootprintDay(todayKey - 86_400, 1_200_000),
+                    new SelfFootprintDay(todayKey, 700_000),
+                ]),
+            _ => null);
+
+        SelfFootprintViewModel footprint = data.SelfFootprint;
+        Assert.True(footprint.HasToday);
+        Assert.True(footprint.HasTotal);
+        Assert.Equal("1.9", footprint.TotalValue);
+        Assert.Equal("MB / 2 days", footprint.TotalUnit);
+        Assert.Equal("MB today", footprint.TodayUnit);
+    }
+
+    [Fact]
+    public void EarlyNextDayShowsTheCumulativeEvenBeforeTodaysFirstFlush()
+    {
+        // After midnight but before today's first persist: the single stored
+        // row is YESTERDAY's - the cumulative still carries new information
+        // (a day today's figure does not cover), so it shows.
+        long todayKey = TodayDayKey();
+
+        var data = AdvancedViewData.Build(
+            Snapshot(NoLive, [],
+                selfFootprintTodayBytes: 300_000,
+                selfFootprintDays: [new SelfFootprintDay(todayKey - 86_400, 1_200_000)]),
+            _ => null);
+
+        SelfFootprintViewModel footprint = data.SelfFootprint;
+        Assert.True(footprint.HasToday);
+        Assert.True(footprint.HasTotal);
+        Assert.Equal("1.2", footprint.TotalValue);
+        Assert.Equal("MB / 1 day", footprint.TotalUnit);
+    }
+
+    [Fact]
+    public void StoredHistoryWithoutATodayFigureShowsTheCumulativeAlone()
+    {
+        // The meter is not measuring (no today figure): the cumulative is the
+        // only figure there is - it shows, never the not-measured note.
+        long todayKey = TodayDayKey();
+
+        var data = AdvancedViewData.Build(
+            Snapshot(NoLive, [],
+                selfFootprintTodayBytes: null,
+                selfFootprintDays: [new SelfFootprintDay(todayKey, 500_000)]),
+            _ => null);
+
+        SelfFootprintViewModel footprint = data.SelfFootprint;
+        Assert.False(footprint.HasToday);
+        Assert.True(footprint.HasTotal);
+        Assert.Equal("0.5", footprint.TotalValue);
+        Assert.Equal("MB / 1 day", footprint.TotalUnit);
+    }
+
+    [Fact]
+    public void NeitherFigureAtAllKeepsTheNotMeasuredPath()
+    {
+        // No today bytes and no stored days: the card's "not measured yet"
+        // note path stays (both figures hidden - the dashboard shows the note).
+        var data = AdvancedViewData.Build(
+            Snapshot(NoLive, [], selfFootprintTodayBytes: null, selfFootprintDays: []),
+            _ => null);
+
+        Assert.False(data.SelfFootprint.HasToday);
+        Assert.False(data.SelfFootprint.HasTotal);
     }
 }
