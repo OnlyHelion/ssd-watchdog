@@ -30,6 +30,15 @@ public sealed class DriveRowViewModel
     public IReadOnlyList<NamedProblemRowViewModel> Problems { get; init; } = [];
 
     /// <summary>
+    /// Budget problems on THIS drive (ticket #27): open daily-budget problems
+    /// whose attribution names this drive as the top - nested under the row
+    /// in plain language ("chrome wrote 14.2 GB, mostly to E:"). Problems
+    /// without a drive to nest under stay in the residual WRITING MORE THAN
+    /// USUAL panel - an honest fallback, never a silent drop.
+    /// </summary>
+    public IReadOnlyList<BudgetProblemRowViewModel> BudgetProblems { get; init; } = [];
+
+    /// <summary>
     /// True when the wear line is ticket #12's switched-off notice: the row
     /// pairs the sentence with the one action that turns SMART back on - the
     /// [Enable] button beside it (the decision lives at the copy seam,
@@ -86,6 +95,9 @@ public sealed class DriveRowViewModel
     }
 
     public bool HasProblems => Problems.Count > 0;
+
+    /// <summary>Budget problems nested on this drive (ticket #27).</summary>
+    public bool HasBudgetProblems => BudgetProblems.Count > 0;
 
     /// <summary>Any non-healthy state: amber (generic) or red (signature-confirmed).</summary>
     public bool IsProblem => State != DriveState.Healthy;

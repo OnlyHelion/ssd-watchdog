@@ -113,7 +113,7 @@ public static class SimpleViewCopy
         IncidentKind.SustainedIdleWrite => incident.Drive is null
             ? "Something is writing a lot while your PC was idle."
             : $"Something is writing a lot to your {incident.Drive} drive.",
-        IncidentKind.DailyBudgetExceeded => $"{incident.Subject} has written more than its usual amount today.",
+        IncidentKind.DailyBudgetExceeded => UsualAmountWrittenLine(incident.Subject),
         _ => "Something unusual is writing to your drives.",
     };
 
@@ -191,6 +191,64 @@ public static class SimpleViewCopy
         exposure.VendorConfirmed
             ? $"Your {exposure.Software} is a version with a known problem."
             : $"Your {exposure.Software} is a version reported to cause this problem.";
+
+    // ---------- budget problems (ticket #27): drive mention, discovery hint ----------
+
+    /// <summary>
+    /// The drive mention of a budget problem WITH attribution data (ticket
+    /// #27, user story 17): the problem names the top drive in plain language
+    /// - the "chrome wrote 14 GB, mostly to E:" phrasing (the trailing colon
+    /// is the drive letter's own). The figure is the process's attributed
+    /// total over the rolling window, in the same units the attribution
+    /// figures use (GB above 1 GB, MB below, one decimal). Drive letters are
+    /// fine; no jargon.
+    /// </summary>
+    public static string BudgetProblemDriveLine(string process, long totalBytes, string drive) =>
+        $"{process} wrote {FormatAttributionBytes(totalBytes)}, mostly to {drive}";
+
+    /// <summary>
+    /// The today's copy of a budget problem WITHOUT attribution data (ticket
+    /// #27, user story 18): the plain-language description of the problem the
+    /// app already uses - one shared template with the toast headline, so the
+    /// two surfaces can never drift apart. The row pairs it with the
+    /// <see cref="DeepScanDiscoveryHint"/> discovery line.
+    /// </summary>
+    public static string BudgetProblemTodayLine(string process) => UsualAmountWrittenLine(process);
+
+    /// <summary>
+    /// The one-line discovery hint paired with today's copy WITHOUT data
+    /// (ticket #27, user story 18): "Deep scan" is the feature name
+    /// (glossary); the hint points at the Advanced view, where the
+    /// file-level detail lives - the feature made discoverable from where
+    /// users already look.
+    /// </summary>
+    public const string DeepScanDiscoveryHint = "Deep scan in the Advanced view shows which files.";
+
+    /// <summary>
+    /// The residual panel's header for budget problems without a drive row to
+    /// nest under (ticket #27): plain language, matching the card's own words.
+    /// No jargon - the Simple view's rule holds over the header too.
+    /// </summary>
+    public const string WritingMoreThanUsualHeader = "WRITING MORE THAN USUAL";
+
+    /// <summary>
+    /// The plain-language description of a daily-budget problem - the wording
+    /// both surfaces share (the toast headline and the Simple-view problem
+    /// row). One template lives here so the words stay identical (the
+    /// SignatureNote precedent: keeping both surfaces' templates together is
+    /// what stops them drifting apart).
+    /// </summary>
+    private static string UsualAmountWrittenLine(string subject) =>
+        $"{subject} has written more than its usual amount today.";
+
+    /// <summary>
+    /// The attribution figure's wording, matching the Advanced timeline's
+    /// figures for the same data (GB above 1 GB, MB below, one decimal,
+    /// invariant - the honest units the footprint figures use).
+    /// </summary>
+    private static string FormatAttributionBytes(long bytes) => bytes >= 1_000_000_000
+        ? $"{(bytes / 1_000_000_000.0).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)} GB"
+        : $"{(bytes / 1_000_000.0).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)} MB";
 
     // ---------- ticket #6: Self-footprint footer ----------
 
