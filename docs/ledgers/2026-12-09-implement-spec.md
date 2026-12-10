@@ -5,7 +5,9 @@
 ## Current state (2026-12-10)
 - v0.1.0 PUBLISHED and live: main (cb7b468 + CI fix 87bf2aa), tag v0.1.0, GitHub Release with 4 assets. Issues #1-#12 all closed; spec branch fully merged.
 - Post-publish follow-ups DONE (user go "all three", section below): installer AUMID stamp (+ setup.exe asset replaced, sums regenerated), dependency-review required check on main, ADR-0001 measured-RAM note, E: SMART confirmed enabled, winget PR microsoft/winget-pkgs#502675 open.
-- Remaining user steps: complete the Microsoft CLA for the winget PR (bot instructions on the PR); optional: install the release setup over the dev build.
+- Winget PR: CLA signed, all 10 validation stages passed, MERGEABLE - awaiting moderator approval + maintainer review. Watcher automation aut_260dabbf8001OH5B7U4BDtE7tr checks every 6h; pings on merge (then: README winget badge, delete the watcher), close, or new human comments.
+- User switched to the installed v0.1.0 release: dev instance stopped; installed app running from {autopf} (%LOCALAPPDATA%\Programs\SSD Watchdog); Start-menu shortcut present (AUMID-stamped). v2 (ETW deep scan, budget-incident attribution) PARKED per user.
+- Repo hygiene: 26 merged branches deleted (spec/handcheck/ticket/fix); prototype/ui-variations kept (unmerged design artifact). K:\wt worktree leftovers removed.
 
 ## Hand-check follow-up - #2 header unify + "Simple view" button (fixer, handcheck/header-unify2 @ df80c0f, merged b417a3e)
 - Both headers show the SAME tagline ("keeps an eye on what writes to your drives", single XAML binding); the Advanced "HISTORY & WEAR - <ts>" line is gone (HistoryWearSubLabel deleted from the copy seam - zero refs). Advanced's right button reads "Simple view" (Content + UIA Name equal the visible label; HelpText stays the way-back description). RefreshHeaderSubLine + per-view sub-line machinery removed.
