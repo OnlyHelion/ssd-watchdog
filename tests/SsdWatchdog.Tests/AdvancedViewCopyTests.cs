@@ -123,6 +123,14 @@ public class AdvancedViewCopyTests
         Assert.Equal(64.0, points[^1].X);
     }
 
+    [Fact]
+    public void SparklinePendingNoteIsTheHonestEmptyState() =>
+        // Hand-check round 1: a drive without two complete days of history must
+        // not draw a fragment - it says so instead.
+        Assert.Equal(
+            "No sparkline yet - it needs two full days of history.",
+            AdvancedViewCopy.SparklinePendingNote);
+
     // ---------- drive-card figures (TBW path, HDD fallback, facts) ----------
 
     [Theory]
@@ -188,6 +196,20 @@ public class AdvancedViewCopyTests
     [InlineData(5.0, 0.0, 0.0)]    // no writers yet: empty bar, no divide by zero
     public void BarFractionScalesAgainstTheTopWriter(double gbPerDay, double maxGbPerDay, double expected) =>
         Assert.Equal(expected, AdvancedViewCopy.BarFraction(gbPerDay, maxGbPerDay), precision: 10);
+
+    [Theory]
+    [InlineData(0.0, 1.0)]     // no writers: the documented floor carries the scale
+    [InlineData(0.04, 1.0)]    // top writer rounds to 0.0 GB/day: the floor keeps the bar honest
+    [InlineData(1.0, 1.0)]
+    [InlineData(12.34, 12.34)] // a meaningful top writer IS the scale
+    public void LeaderboardScaleFloorsAtOneGbPerDay(double maxGbPerDay, double expected) =>
+        Assert.Equal(expected, AdvancedViewCopy.LeaderboardScaleGbPerDay(maxGbPerDay), precision: 10);
+
+    [Theory]
+    [InlineData(1.0, "Each bar is that writer's share of 1 GB/day.")]
+    [InlineData(12.34, "Each bar is that writer's share of 12.3 GB/day.")]
+    public void LeaderboardBarScaleNoteDocumentsTheMaximum(double scaleGbPerDay, string expected) =>
+        Assert.Equal(expected, AdvancedViewCopy.LeaderboardBarScaleNote(scaleGbPerDay));
 
     // ---------- incident timeline vocabulary ----------
 

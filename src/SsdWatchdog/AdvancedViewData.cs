@@ -71,6 +71,14 @@ public sealed class AdvancedViewData
 
     public IReadOnlyList<WriterRowViewModel> Writers { get; init; } = [];
 
+    /// <summary>
+    /// The documented leaderboard bar scale (GB/day): the top writer's figure
+    /// with a 1 GB/day floor, so a row whose label rounds to 0.0 never paints
+    /// a full-width bar (hand-check round 1). The card's scale note states it.
+    /// </summary>
+    public double LeaderboardScaleGbPerDay { get; init; } =
+        AdvancedViewCopy.LeaderboardScaleFloorGbPerDay;
+
     public IReadOnlyList<IncidentRowViewModel> Incidents { get; init; } = [];
 
     public IReadOnlyList<AdvancedExposureRowViewModel> Exposures { get; init; } = [];
@@ -83,17 +91,35 @@ public sealed class AdvancedViewData
     /// graphics driver bug") for the timeline's Signature titles; null when the
     /// feed no longer carries the Signature (graceful degradation, ticket #7).
     /// </summary>
-    public static AdvancedViewData Build(UiSnapshot snapshot, Func<string?, string?> softwareNoteFor) => new()
+    public static AdvancedViewData Build(UiSnapshot snapshot, Func<string?, string?> softwareNoteFor)
     {
-        LiveWriters = BuildLiveWriters(snapshot),
-        LiveTotalText = BuildLiveTotalText(snapshot.Live),
-        DriveCards = BuildDriveCards(snapshot),
-        NamedDevices = BuildNamedDevices(snapshot),
-        Writers = BuildWriters(snapshot),
-        Incidents = BuildTimeline(snapshot.Timeline, softwareNoteFor),
-        Exposures = BuildExposures(snapshot.Result.Exposures),
-        SelfFootprint = BuildSelfFootprint(snapshot),
-    };
+        double leaderboardScale = ComputeLeaderboardScale(snapshot);
+
+        return new()
+        {
+            LiveWriters = BuildLiveWriters(snapshot),
+            LiveTotalText = BuildLiveTotalText(snapshot.Live),
+            DriveCards = BuildDriveCards(snapshot),
+            NamedDevices = BuildNamedDevices(snapshot),
+            Writers = BuildWriters(snapshot, leaderboardScale),
+            LeaderboardScaleGbPerDay = leaderboardScale,
+            Incidents = BuildTimeline(snapshot.Timeline, softwareNoteFor),
+            Exposures = BuildExposures(snapshot.Result.Exposures),
+            SelfFootprint = BuildSelfFootprint(snapshot),
+        };
+    }
+
+    /// <summary>
+    /// The leaderboard's documented bar scale for this snapshot: the top
+    /// writer's GB/day (over the shown rows), floored at
+    /// <see cref="AdvancedViewCopy.LeaderboardScaleFloorGbPerDay"/>.
+    /// </summary>
+    private static double ComputeLeaderboardScale(UiSnapshot snapshot)
+    {
+        var totals = snapshot.ProcessTotals.Take(MaxWriterRows).ToList();
+        return AdvancedViewCopy.LeaderboardScaleGbPerDay(
+            totals.Count > 0 ? totals.Max(t => t.WriteBytes) / GbBytes : 0);
+    }
 
     /// <summary>
     /// The incident timeline rows (newest first - the engine's ordering), also
@@ -259,11 +285,19 @@ public sealed class AdvancedViewData
             var series = new List<double>(completeDays) { todayTb };
             series = series.TakeLast(SparklineDays).ToList();
 
-            var points = AdvancedViewCopy.SparklinePoints(series, 70, 20);
-            if (points.Count >= 2)
+            // Hand-check round 1: a sparkline needs two COMPLETE days - the
+            // same honesty threshold as the trend mark. One complete day drew
+            // a two-point fragment (a line running down to a lone dot) that
+            // read as a stray mark; the card now says so instead.
+            if (completeDays.Count >= 2)
             {
+                var points = AdvancedViewCopy.SparklinePoints(series, 70, 20);
                 card.HasSparkline = true;
                 card.SparklinePoints = new PointCollection(points.Select(p => new Point(p.X, p.Y)));
+            }
+            else
+            {
+                card.SparklineEmptyNote = AdvancedViewCopy.SparklinePendingNote;
             }
 
             var (value, unit) = AdvancedViewCopy.TbPerDayNow(todayTb);
@@ -366,12 +400,11 @@ public sealed class AdvancedViewData
 
     // ---------- top-writers leaderboard ----------
 
-    private static IReadOnlyList<WriterRowViewModel> BuildWriters(UiSnapshot snapshot)
+    private static IReadOnlyList<WriterRowViewModel> BuildWriters(
+        UiSnapshot snapshot,
+        double scaleGbPerDay)
     {
         var totals = snapshot.ProcessTotals.Take(MaxWriterRows).ToList();
-        double maxGbPerDay = totals.Count > 0
-            ? totals.Max(t => t.WriteBytes) / GbBytes
-            : 0;
 
         var allowlisted = new HashSet<string>(
             snapshot.Result.AllowlistedWritersActive.Select(Normalize),
@@ -445,7 +478,7 @@ public sealed class AdvancedViewData
                     ChipKey = chipKey,
                     IsWritingWhileIdle = writingWhileIdle,
                     GbPerDayText = AdvancedViewCopy.FormatGbPerDayValue(t.WriteBytes),
-                    BarFraction = AdvancedViewCopy.BarFraction(gbPerDay, maxGbPerDay),
+                    BarFraction = AdvancedViewCopy.BarFraction(gbPerDay, scaleGbPerDay),
                     BarIsIdle = writingWhileIdle,
                     MbPerSecText = AdvancedViewCopy.FormatMbPerSecondValue(mbPerSec),
                     SignatureLine = match is null
@@ -587,6 +620,13 @@ public sealed class DriveCardViewModel
 
     public PointCollection SparklinePoints { get; set; } = new();
 
+    /// <summary>
+    /// The honest empty state shown in place of a sparkline fragment when the
+    /// drive lacks two complete days of history; null when a sparkline draws
+    /// (or when the whole sparkrow is hidden - no drive-day rows at all).
+    /// </summary>
+    public string? SparklineEmptyNote { get; set; }
+
     public bool HasTodayRate { get; set; }
 
     public string TodayRateValue { get; set; } = string.Empty;
@@ -669,7 +709,8 @@ public sealed class WriterRowViewModel
 
     public required string GbPerDayText { get; init; }
 
-    /// <summary>Bar fill as a fraction of the track (this writer over the top writer).</summary>
+    /// <summary>Bar fill as a fraction of the track (this writer over the
+    /// documented scale - <see cref="AdvancedViewData.LeaderboardScaleGbPerDay"/>).</summary>
     public required double BarFraction { get; init; }
 
     /// <summary>Track column widths: the fill's share and the remainder (star units - no converters).</summary>
