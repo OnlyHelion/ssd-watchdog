@@ -28,6 +28,22 @@ public sealed class DriveRowViewModel
     /// </summary>
     public IReadOnlyList<NamedProblemRowViewModel> Problems { get; init; } = [];
 
+    /// <summary>
+    /// True when the wear line is ticket #12's switched-off notice: the row
+    /// pairs the sentence with the one action that turns SMART back on - the
+    /// [Enable] button beside it (the decision lives at the copy seam,
+    /// WearCopy.IsSmartDisabledNotice).
+    /// </summary>
+    public bool ShowSmartEnable { get; init; }
+
+    /// <summary>The smartctl device name the enable action addresses (empty
+    /// unless <see cref="ShowSmartEnable"/>).</summary>
+    public string SmartDeviceName { get; init; } = string.Empty;
+
+    /// <summary>The device's scan-open type hint (null when none), so the
+    /// enable action addresses the device exactly as the fleet read did.</summary>
+    public string? SmartTypeHint { get; init; }
+
     public bool HasProblems => Problems.Count > 0;
 
     /// <summary>Any non-healthy state: amber (generic) or red (signature-confirmed).</summary>

@@ -202,13 +202,14 @@
                                                        Foreground="{StaticResource MutedTextBrush}" />
                                             <!-- Wear line (ticket #5): plain-language drive-health
                                                   sentence; hidden until the first SMART sample has
-                                                  something honest to say. -->
-                                            <TextBlock Text="{Binding WearSentence}"
-                                                       FontSize="12.5" Margin="0,2,0,0"
-                                                       TextWrapping="Wrap"
-                                                       Foreground="{StaticResource MutedTextBrush}">
-                                                <TextBlock.Style>
-                                                    <Style TargetType="TextBlock">
+                                                  something honest to say. Ticket #12's refinement:
+                                                  the switched-off notice pairs with its ONE action -
+                                                  the [Enable] button beside the sentence (ghost
+                                                  control family), which asks for admin rights and
+                                                  turns SMART back on. Nothing else. -->
+                                            <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+                                                <StackPanel.Style>
+                                                    <Style TargetType="StackPanel">
                                                         <Setter Property="Visibility" Value="Collapsed" />
                                                         <Style.Triggers>
                                                             <DataTrigger Binding="{Binding HasWearLine}" Value="True">
@@ -216,8 +217,20 @@
                                                             </DataTrigger>
                                                         </Style.Triggers>
                                                     </Style>
-                                                </TextBlock.Style>
-                                            </TextBlock>
+                                                </StackPanel.Style>
+                                                <TextBlock Text="{Binding WearSentence}"
+                                                           FontSize="12.5"
+                                                           TextWrapping="Wrap"
+                                                           VerticalAlignment="Center"
+                                                           Foreground="{StaticResource MutedTextBrush}" />
+                                                <Button Content="{x:Static loc:WearCopy.EnableButtonLabel}"
+                                                        Style="{StaticResource GhostInlineButtonStyle}"
+                                                        Margin="8,0,0,0"
+                                                        VerticalAlignment="Center"
+                                                        AutomationProperties.Name="Enable SMART on this drive"
+                                                        Visibility="{Binding ShowSmartEnable, Converter={StaticResource BoolToVisibilityConverter}}"
+                                                        Click="SmartEnableButton_Click" />
+                                            </StackPanel>
 
                                             <!-- Named problems on THIS drive (code-review
                                                  finding 5): nested under the row - red title

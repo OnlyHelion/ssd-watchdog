@@ -5,6 +5,7 @@ using System.Windows;
 using System.Windows.Automation;
 using SsdWatchdog.Config;
 using SsdWatchdog.Detection;
+using SsdWatchdog.Smart;
 using SsdWatchdog.Updates;
 
 namespace SsdWatchdog;
@@ -79,6 +80,10 @@ public partial class MainWindow : Window
         // dashboard carries no back chrome, so the unified header's button is
         // the only back control and it is wired straight to the view toggle.
         Dashboard.DismissRequested += (_, incidentId) => DismissIncident?.Invoke(incidentId);
+
+        // The dashboard's switched-off cards carry the same one action as the
+        // Simple rows (ticket #12's refinement): one event up to the App.
+        Dashboard.SmartEnableRequested += request => SmartEnableRequested?.Invoke(request);
     }
 
     /// <summary>
@@ -101,6 +106,15 @@ public partial class MainWindow : Window
 
     /// <summary>Raised when the user dismisses an incident (the row's id); the App owns the engine.</summary>
     public event Action<string>? DismissIncident;
+
+    /// <summary>
+    /// Raised when the user clicks a switched-off notice's [Enable] button
+    /// (ticket #12's refinement - the Simple row's or the dashboard's card).
+    /// The App owns the one elevated path: it launches the bundled smartctl
+    /// (UAC) and, only on a successful launch, schedules the SMART loop's
+    /// single post-enable re-read.
+    /// </summary>
+    public event Action<SmartEnableRequest>? SmartEnableRequested;
 
     /// <summary>
     /// Projects one snapshot onto both views: the Simple view's verdict
@@ -167,12 +181,22 @@ public partial class MainWindow : Window
 
         DriveList.ItemsSource = result.DriveStatuses
             .OrderBy(s => s.Drive, StringComparer.OrdinalIgnoreCase)
-            .Select(s => new DriveRowViewModel
+            .Select(s =>
             {
-                Drive = s.Drive,
-                State = s.State,
-                WearSentence = s.Wear is { } wear ? WearCopy.WearSentence(wear) : null,
-                Problems = problemsByDrive.GetValueOrDefault(s.Drive) ?? [],
+                WearInfo? wear = s.Wear;
+                return new DriveRowViewModel
+                {
+                    Drive = s.Drive,
+                    State = s.State,
+                    WearSentence = wear is not null ? WearCopy.WearSentence(wear) : null,
+                    // Ticket #12's refinement: the switched-off notice pairs with
+                    // its ONE action - the Enable button - and the button carries
+                    // the device's identity so the launch can address it.
+                    ShowSmartEnable = wear is not null && WearCopy.IsSmartDisabledNotice(wear),
+                    SmartDeviceName = wear?.DeviceName ?? string.Empty,
+                    SmartTypeHint = wear?.TypeHint,
+                    Problems = problemsByDrive.GetValueOrDefault(s.Drive) ?? [],
+                };
             })
             .ToList();
 
@@ -403,6 +427,22 @@ public partial class MainWindow : Window
         if (!string.IsNullOrEmpty(_updateReleaseUrl))
         {
             Process.Start(new ProcessStartInfo(_updateReleaseUrl) { UseShellExecute = true });
+        }
+    }
+
+    /// <summary>
+    /// The switched-off notice's [Enable] button (ticket #12's refinement,
+    /// Simple-view rows): raise the request up - the App owns the one elevated
+    /// path (launch + post-enable re-read). The button only renders when the
+    /// wear line IS the switched-off notice, so the guard below is belt and
+    /// braces.
+    /// </summary>
+    private void SmartEnableButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: DriveRowViewModel { ShowSmartEnable: true } row } &&
+            !string.IsNullOrEmpty(row.SmartDeviceName))
+        {
+            SmartEnableRequested?.Invoke(new SmartEnableRequest(row.SmartDeviceName, row.SmartTypeHint));
         }
     }
 }

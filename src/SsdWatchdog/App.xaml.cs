@@ -212,6 +212,11 @@ public partial class App : Application
             }
         };
 
+        // The switched-off notice's Enable action (ticket #12's refinement):
+        // the ONE elevated path in the app. A cancelled UAC prompt changes
+        // nothing - no re-read, and never an automatic retry of the elevation.
+        mainWindow.SmartEnableRequested += HandleSmartEnableRequested;
+
         // Allowlist path verification (ticket #7): resolves image paths only
         // for candidates matching a path-bearing allowlist entry; a no-op
         // when the allowlist is empty or name-only.
@@ -292,6 +297,33 @@ public partial class App : Application
                 Debug.WriteLine($"[ssd-watchdog] smart_hourly record failure: {ex.Message}");
             }
         }
+    }
+
+    /// <summary>
+    /// One Enable click (ticket #12's refinement): the ONLY path in the app
+    /// that elevates or runs smartctl -s. Launch the bundled smartctl
+    /// elevated (the UAC prompt) off the UI thread - the prompt is modal and
+    /// the dispatcher must stay responsive - and schedule the SMART loop's
+    /// single targeted re-read of that device ONLY when the launch actually
+    /// happened. A cancelled prompt (Win32 ERROR_CANCELLED), or any failed
+    /// launch, changes nothing: the notice stays, no re-read is scheduled,
+    /// and the elevation is never retried automatically.
+    /// </summary>
+    private void HandleSmartEnableRequested(SmartEnableRequest request)
+    {
+        _ = Task.Run(() =>
+        {
+            SmartEnableLaunchOutcome outcome =
+                SmartEnableLauncher.LaunchEnable(request.DeviceName, request.TypeHint);
+
+            if (SmartEnableLauncher.EarnsPostEnableRefresh(outcome))
+            {
+                // The elevated smartctl is running: ONE re-read a few seconds
+                // later, through the existing reader/mapping path (ticket
+                // #12's refinement). Nothing here ever re-elevates.
+                _smartLoop?.SchedulePostEnableRefresh(request.DeviceName, request.TypeHint);
+            }
+        });
     }
 
     /// <summary>

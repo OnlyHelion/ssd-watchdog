@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using SsdWatchdog.Detection;
+using SsdWatchdog.Smart;
 
 namespace SsdWatchdog;
 
@@ -13,13 +14,21 @@ namespace SsdWatchdog;
 /// <see cref="UiSnapshot"/> (built on the monitor thread by the App), and
 /// the pure factory (<see cref="AdvancedViewData"/>) shapes it. The shell
 /// owns the unified header row (hand-check round 2): the dashboard carries no
-/// back bar of its own; the only action left inside is the timeline's
-/// dismiss (raised as an event - the App owns the engine).
+/// back bar of its own; the actions left inside are the timeline's dismiss and
+/// the switched-off cards' Enable button (ticket #12's refinement) - both
+/// raised as events, the App owns the engine and the one elevated path.
 /// </summary>
 public partial class AdvancedDashboard : UserControl
 {
     /// <summary>Raised when the user dismisses an incident (the row's incident id).</summary>
     public event EventHandler<string>? DismissRequested;
+
+    /// <summary>
+    /// Raised when the user clicks a switched-off card's [Enable] button
+    /// (ticket #12's refinement - drive cards and named-device cards alike).
+    /// The App owns the one elevated path: launch + post-enable re-read.
+    /// </summary>
+    public event Action<SmartEnableRequest>? SmartEnableRequested;
 
     // The card containers stay put across ticks (hand-check round 2): the
     // hover-triggered name marquee lives inside them, and the dashboard is
@@ -162,6 +171,32 @@ public partial class AdvancedDashboard : UserControl
         if (sender is FrameworkElement { DataContext: IncidentRowViewModel row })
         {
             DismissRequested?.Invoke(this, row.IncidentId);
+        }
+    }
+
+    /// <summary>
+    /// The switched-off notice's [Enable] button (ticket #12's refinement):
+    /// drive cards and named-device cards raise the SAME request up - the App
+    /// owns the one elevated path (launch + post-enable re-read). The button
+    /// only renders when the note IS the switched-off sentence, so the guard
+    /// below is belt and braces.
+    /// </summary>
+    private void SmartEnableButton_Click(object sender, RoutedEventArgs e)
+    {
+        SmartEnableRequest? request = sender switch
+        {
+            FrameworkElement { DataContext: DriveCardViewModel { ShowSmartEnable: true } card }
+                when !string.IsNullOrEmpty(card.SmartDeviceName)
+                => new SmartEnableRequest(card.SmartDeviceName, card.SmartTypeHint),
+            FrameworkElement { DataContext: NamedDeviceCardViewModel { ShowSmartEnable: true } named }
+                when !string.IsNullOrEmpty(named.SmartDeviceName)
+                => new SmartEnableRequest(named.SmartDeviceName, named.SmartTypeHint),
+            _ => null,
+        };
+
+        if (request is not null)
+        {
+            SmartEnableRequested?.Invoke(request);
         }
     }
 }

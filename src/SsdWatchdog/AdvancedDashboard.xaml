@@ -241,12 +241,27 @@
                                     </StackPanel>
 
                                     <!-- Honest notes (no SMART yet / unreadable /
-                                         nothing numeric reported). -->
-                                    <TextBlock Text="{Binding NoteText}"
-                                               FontSize="12.5" TextWrapping="Wrap"
-                                               Margin="0,0,0,5"
-                                               Foreground="{StaticResource MutedTextBrush}"
-                                               Visibility="{Binding NoteText, Converter={StaticResource StringToVisibilityConverter}}" />
+                                         nothing numeric reported). Ticket #12's
+                                         refinement: the switched-off note pairs
+                                         with its ONE action - the [Enable] button
+                                         (ghost control family) beside it. The
+                                         panel shows exactly when a note shows:
+                                         the button only ever renders with the
+                                         switched-off note. -->
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,5"
+                                                Visibility="{Binding NoteText, Converter={StaticResource StringToVisibilityConverter}}">
+                                        <TextBlock Text="{Binding NoteText}"
+                                                   FontSize="12.5" TextWrapping="Wrap"
+                                                   VerticalAlignment="Center"
+                                                   Foreground="{StaticResource MutedTextBrush}" />
+                                        <Button Content="{x:Static loc:WearCopy.EnableButtonLabel}"
+                                                Style="{StaticResource GhostInlineButtonStyle}"
+                                                Margin="8,0,0,0"
+                                                VerticalAlignment="Center"
+                                                AutomationProperties.Name="Enable SMART on this drive"
+                                                Visibility="{Binding ShowSmartEnable, Converter={StaticResource BoolToVisibilityConverter}}"
+                                                Click="SmartEnableButton_Click" />
+                                    </StackPanel>
 
                                     <!-- Facts: written/TBW, power-on, health. -->
                                     <TextBlock Text="{Binding FactsLine}"
@@ -444,12 +459,24 @@
                                         </StackPanel>
 
                                         <!-- Honest notes (unreadable / nothing
-                                             numeric) + facts. No trend/sparkline. -->
-                                        <TextBlock Text="{Binding NoteText}"
-                                                   FontSize="12.5" TextWrapping="Wrap"
-                                                   Margin="0,0,0,5"
-                                                   Foreground="{StaticResource MutedTextBrush}"
-                                                   Visibility="{Binding NoteText, Converter={StaticResource StringToVisibilityConverter}}" />
+                                             numeric) + facts. No trend/sparkline.
+                                             Ticket #12's refinement: the
+                                             switched-off note pairs with its ONE
+                                             action - the [Enable] button. -->
+                                        <StackPanel Orientation="Horizontal" Margin="0,0,0,5"
+                                                    Visibility="{Binding NoteText, Converter={StaticResource StringToVisibilityConverter}}">
+                                            <TextBlock Text="{Binding NoteText}"
+                                                       FontSize="12.5" TextWrapping="Wrap"
+                                                       VerticalAlignment="Center"
+                                                       Foreground="{StaticResource MutedTextBrush}" />
+                                            <Button Content="{x:Static loc:WearCopy.EnableButtonLabel}"
+                                                    Style="{StaticResource GhostInlineButtonStyle}"
+                                                    Margin="8,0,0,0"
+                                                    VerticalAlignment="Center"
+                                                    AutomationProperties.Name="Enable SMART on this drive"
+                                                    Visibility="{Binding ShowSmartEnable, Converter={StaticResource BoolToVisibilityConverter}}"
+                                                    Click="SmartEnableButton_Click" />
+                                        </StackPanel>
                                         <TextBlock Text="{Binding FactsLine}"
                                                    FontSize="12.5" TextWrapping="Wrap"
                                                    Margin="0,5,0,0"

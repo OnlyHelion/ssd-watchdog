@@ -8,7 +8,10 @@ namespace SsdWatchdog.Tests.Smart;
 /// retry a few seconds later - still inside the same hourly cycle, never a
 /// second cadence - then re-map and publish the better of the two attempts.
 /// A failed cycle stays skipped-never-fatal, and a drive-level "SMART
-/// switched off" (ticket #12) is never pointlessly retried. Tested at the
+/// switched off" (ticket #12) is never pointlessly retried. Ticket #12's
+/// refinement adds the separate post-enable tests: ONE targeted device
+/// re-read after the user's Enable click, merged into the last published
+/// fleet - never an hourly retry, never an elevation. Tested at the
 /// loop seam with a scripted fake reader + fake letter map (the spec's
 /// engine-seam convention): the live smartctl adapter is verified on real
 /// hardware.
@@ -22,6 +25,7 @@ public class SmartSamplingLoopTests
     private sealed class FakeSmartReader : ISmartReader
     {
         private readonly Queue<IReadOnlyList<SmartDeviceSnapshot>> _fleets = new();
+        private readonly Queue<SmartDeviceSnapshot?> _targeted = new();
 
         public int ReadCount { get; private set; }
 
@@ -31,11 +35,28 @@ public class SmartSamplingLoopTests
 
         public Exception? ThrowOn { get; set; }
 
+        /// <summary>The targeted reads the post-enable path made (ticket #12's
+        /// refinement): how many, and which device/hint they addressed.</summary>
+        public int TargetedReadCount { get; private set; }
+        public List<(string Device, string? TypeHint)> TargetedReads { get; } = [];
+
         public void Script(params IReadOnlyList<SmartDeviceSnapshot>[] fleets)
         {
             foreach (var fleet in fleets)
             {
                 _fleets.Enqueue(fleet);
+            }
+        }
+
+        /// <summary>Script the targeted reads (the post-enable re-read): each
+        /// call returns the next scripted snapshot (the last one repeats once
+        /// the script runs out - same sticky shape as the fleets). Null is a
+        /// scripted "nothing readable at all" (bundled smartctl missing).</summary>
+        public void ScriptTargeted(params SmartDeviceSnapshot?[] snapshots)
+        {
+            foreach (var snapshot in snapshots)
+            {
+                _targeted.Enqueue(snapshot);
             }
         }
 
@@ -53,6 +74,19 @@ public class SmartSamplingLoopTests
             }
 
             return Task.FromResult(_fleets.Peek());
+        }
+
+        public Task<SmartDeviceSnapshot?> ReadDeviceAsync(string device, string? typeHint, CancellationToken cancellationToken)
+        {
+            TargetedReadCount++;
+            TargetedReads.Add((device, typeHint));
+
+            if (_targeted.Count > 1)
+            {
+                return Task.FromResult(_targeted.Dequeue());
+            }
+
+            return Task.FromResult(_targeted.Peek());
         }
     }
 
@@ -98,13 +132,24 @@ public class SmartSamplingLoopTests
         List<IReadOnlyList<SmartWearObservation>> published,
         TimeSpan retryDelay = default)
     {
-        var loop = new SmartSamplingLoop(
-            reader, map, published.Add,
-            interval: TimeSpan.FromHours(1),
-            initialDelay: TimeSpan.Zero,
-            retryDelay: retryDelay);
+        var loop = NewLoop(reader, map, published, retryDelay);
         await loop.SampleAndPublishAsync(CancellationToken.None);
     }
+
+    /// <summary>The loop under test with every delay injected at zero: the
+    /// timings around the seams (retry, post-enable wait) are timing, not
+    /// behaviour - the tests drive the internal seam methods directly.</summary>
+    private static SmartSamplingLoop NewLoop(
+        ISmartReader reader,
+        IPhysicalDriveMap map,
+        List<IReadOnlyList<SmartWearObservation>> published,
+        TimeSpan retryDelay = default,
+        TimeSpan postEnableRefreshDelay = default) => new(
+        reader, map, published.Add,
+        interval: TimeSpan.FromHours(1),
+        initialDelay: TimeSpan.Zero,
+        retryDelay: retryDelay,
+        postEnableRefreshDelay: postEnableRefreshDelay);
 
     [Fact]
     public async Task FirstAttemptFailureRetrySuccessPublishesReadableData()
@@ -255,5 +300,136 @@ public class SmartSamplingLoopTests
         Assert.Equal(3, observations.Count);
         Assert.True(observations.Single(o => o.Snapshot.DeviceName == "/dev/sdb").Snapshot.IsReadable);
         Assert.True(observations.Single(o => o.Snapshot.DeviceName == "/dev/sdc").Snapshot.IsReadable);
+    }
+
+    // ---------- ticket #12's refinement: the post-enable re-read ----------
+
+    [Fact]
+    public async Task PostEnableRefreshReReadsTheDeviceAndPublishesTheMergedFleet()
+    {
+        // The Enable click's follow-up: ONE targeted re-read of the device a
+        // few seconds later (driven here through the internal seam - the wait
+        // is timing), replacing that device's entry in the LAST published
+        // fleet. The rest of the fleet rides untouched (the engine's wear
+        // feed is wholesale), and the targeted read addresses the device
+        // exactly as the fleet read did (device + scan-open type hint).
+        var reader = new FakeSmartReader();
+        reader.Script(
+            [Snap("/dev/sda", "Drive A"),
+             Snap("/dev/sdb", "Drive B", readable: false, support: SmartSupportState.Disabled)]);
+        reader.ScriptTargeted(Snap("/dev/sdb", "Drive B")); // SMART now reads
+        var map = new FakeDriveMap().WithLetter("/dev/sda", "C:").WithLetter("/dev/sdb", "E:");
+        var published = new List<IReadOnlyList<SmartWearObservation>>();
+        var loop = NewLoop(reader, map, published);
+
+        await loop.SampleAndPublishAsync(CancellationToken.None);
+        await loop.PostEnableRefreshAsync("/dev/sdb", "sat", CancellationToken.None);
+
+        Assert.Equal(1, reader.ReadCount); // the cycle's fleet read: untouched by this path
+        Assert.Equal(1, reader.TargetedReadCount);
+        Assert.Equal(("/dev/sdb", "sat"), reader.TargetedReads.Single());
+
+        Assert.Equal(2, published.Count); // the cycle published, then the refresh
+        var observations = published[1];
+        Assert.Equal(2, observations.Count); // the whole fleet rides
+        Assert.Equal("/dev/sda", observations[0].Snapshot.DeviceName); // position kept
+        Assert.Equal("/dev/sdb", observations[1].Snapshot.DeviceName);
+        Assert.True(observations.Single(o => o.Snapshot.DeviceName == "/dev/sdb").Snapshot.IsReadable);
+        Assert.Equal("E:", observations.Single(o => o.Snapshot.DeviceName == "/dev/sdb").Drive);
+        Assert.True(observations.Single(o => o.Snapshot.DeviceName == "/dev/sda").Snapshot.IsReadable);
+    }
+
+    [Fact]
+    public async Task PostEnableRefreshThatStillReadsDisabledKeepsTheNotice()
+    {
+        // The enable did not take (or the drive ignores it): the targeted
+        // re-read still comes back switched-off - the merged publish keeps
+        // that state, so the existing copy applies and the notice stays.
+        var reader = new FakeSmartReader();
+        reader.Script(
+            [Snap("/dev/sda", "Drive A"),
+             Snap("/dev/sdb", "Drive B", readable: false, support: SmartSupportState.Disabled)]);
+        reader.ScriptTargeted(
+            Snap("/dev/sdb", "Drive B", readable: false, support: SmartSupportState.Disabled));
+        var map = new FakeDriveMap().WithLetter("/dev/sda", "C:").WithLetter("/dev/sdb", "E:");
+        var published = new List<IReadOnlyList<SmartWearObservation>>();
+        var loop = NewLoop(reader, map, published);
+
+        await loop.SampleAndPublishAsync(CancellationToken.None);
+        await loop.PostEnableRefreshAsync("/dev/sdb", null, CancellationToken.None);
+
+        var observations = published[1];
+        var sdb = observations.Single(o => o.Snapshot.DeviceName == "/dev/sdb");
+        Assert.False(sdb.Snapshot.IsReadable);
+        Assert.Equal(SmartSupportState.Disabled, sdb.Snapshot.SmartSupport);
+    }
+
+    [Fact]
+    public async Task PostEnableRefreshWithoutSmartctlPublishesNothing()
+    {
+        // The bundled smartctl is missing (broken install): the targeted read
+        // answers null - nothing honest to publish, the line stays as it is
+        // until the next hourly cycle.
+        var reader = new FakeSmartReader();
+        reader.Script([Snap("/dev/sda", "Drive A")]);
+        reader.ScriptTargeted((SmartDeviceSnapshot?)null);
+        var map = new FakeDriveMap().WithLetter("/dev/sda", "C:");
+        var published = new List<IReadOnlyList<SmartWearObservation>>();
+        var loop = NewLoop(reader, map, published);
+
+        await loop.SampleAndPublishAsync(CancellationToken.None);
+        await loop.PostEnableRefreshAsync("/dev/sdb", null, CancellationToken.None);
+
+        Assert.Equal(1, reader.TargetedReadCount);
+        Assert.Single(published); // only the cycle's publish: the refresh stayed silent
+    }
+
+    [Fact]
+    public async Task PostEnableRefreshAddsADeviceTheLastFleetDidNotHave()
+    {
+        // The device appeared since the last fleet read (a disk came online):
+        // the merge keeps it - never silently dropped (the same honesty rule
+        // as the in-cycle retry's merge).
+        var reader = new FakeSmartReader();
+        reader.Script([Snap("/dev/sda", "Drive A")]);
+        reader.ScriptTargeted(Snap("/dev/sdb", "Drive B"));
+        var map = new FakeDriveMap().WithLetter("/dev/sda", "C:").WithLetter("/dev/sdb", "E:");
+        var published = new List<IReadOnlyList<SmartWearObservation>>();
+        var loop = NewLoop(reader, map, published);
+
+        await loop.SampleAndPublishAsync(CancellationToken.None);
+        await loop.PostEnableRefreshAsync("/dev/sdb", null, CancellationToken.None);
+
+        var observations = published[1];
+        Assert.Equal(2, observations.Count);
+        Assert.Contains(observations, o => o.Snapshot.DeviceName == "/dev/sdb");
+        Assert.Contains(observations, o => o.Snapshot.DeviceName == "/dev/sda");
+    }
+
+    [Fact]
+    public async Task ThePostEnableRefreshNeverBecomesAnHourlyRetry()
+    {
+        // Ticket #11 stays untouched: the hourly cycle's retry trigger is the
+        // cycle's OWN snapshots - a switched-off device is never pointlessly
+        // retried there. The post-enable path is a separate, explicit
+        // mechanism: one targeted DEVICE read per click, never a fleet
+        // cadence, and nothing in it elevates (the launcher owns that).
+        var reader = new FakeSmartReader();
+        reader.Script(
+            [Snap("/dev/sda", "Drive A"),
+             Snap("/dev/sdb", "Drive B", readable: false, support: SmartSupportState.Disabled)]);
+        reader.ScriptTargeted(Snap("/dev/sdb", "Drive B"));
+        var map = new FakeDriveMap().WithLetter("/dev/sda", "C:").WithLetter("/dev/sdb", "E:");
+        var published = new List<IReadOnlyList<SmartWearObservation>>();
+        var loop = NewLoop(reader, map, published);
+
+        await loop.SampleAndPublishAsync(CancellationToken.None);
+        Assert.Equal(1, reader.ReadCount); // the hourly cycle did NOT retry the disabled device
+
+        await loop.PostEnableRefreshAsync("/dev/sdb", null, CancellationToken.None);
+
+        Assert.Equal(1, reader.ReadCount); // the refresh reads the DEVICE, not the fleet
+        Assert.Equal(1, reader.TargetedReadCount);
+        Assert.Equal(2, published.Count);
     }
 }
