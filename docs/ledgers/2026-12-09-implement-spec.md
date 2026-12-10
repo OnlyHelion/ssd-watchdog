@@ -60,3 +60,9 @@
 - Static-ellipsis guarantee: MarqueeText's SetMode is the single point where the mode and the inner TextBlock's trimming move together - Static always renders TextTrimming.CharacterEllipsis (character-boundary trim, never a mid-glyph hard clip) whatever the geometry; roll + ease-back are the only untrimmed states; +5 STA-thread tests pin the rest invariant, the fitting-name gate, the full roll cycle and resize-closes-gate.
 - Verification: UIA six-card head rects (name slot 192-210 px, name->chip gap 11 px), 4 cards/row, static-at-rest 0 px; narrow-1240 probe (only M: overflows, 10.89 px): static crop ellipsis, hover roll name band 1319/6699 px with chip band 0 (locked), ease-back home 0 px; back at 1300 the full name returns; round trip 780/1300 x 1000.
 - Checks: build 0/0; tests 381/381 (+5); publish single exe 73.4 MB; merge no-op (tip 8c19009); config byte-exact; path-scoped kills only, user instance untouched.
+
+## Hand-check PASSED (2026-12-10, round 5b build) + SMART status
+- User: "Ok it looks good now" after the r5b build. Tickets #2/#3/#8 closed with resolution comments; #1 (spec gate) closed the same way.
+- SMART facts (re-probed): E: (Seagate ST4000DM004) smart_support enabled=False at drive level (and unelevated queries limited) - the card's "could not be read" is honest graceful degradation per spec; lever is machine-side (elevated smartctl -s on / vendor tool), not an app bug. G: (Samsung 860 EVO) showed the same line in earlier captures but now reads 3.0% of rated endurance, health Passed - a transient first-cycle miss the hourly retry recovers from; no persistent bug, revisit only if it recurs.
+- Publishing still on hold: merge spec/ssd-watchdog-v1 to main + push, tag v0.1.0 + GitHub Release, winget submission all await the user's explicit go.
+- Optional follow-ups unchanged: dependency-review required check (repo settings), installer AUMID stamp, ADR-0001 RAM estimate note.
