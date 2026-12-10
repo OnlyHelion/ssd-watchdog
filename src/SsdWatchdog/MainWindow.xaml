@@ -37,7 +37,11 @@
         with the window's outer right edge, invisible when idle (fade in on
         wheel/scroll/drag/edge hover, fade out after; OverlayScrollViewer +
         App.xaml's OverlayScrollViewerStyle), so the right margin never reads
-        larger than the left.
+        larger than the left. Hand-check r6 (ticket #2): the first content row
+        starts on the SAME line in both views - the header's 16 px bottom margin
+        below is the ONE top gap; the Simple column and the Advanced dashboard
+        both start their first row (verdict card / WRITING NOW strip) flush under
+        it, the dashboard carrying no extra top margin of its own.
         Semantic colours: green = healthy, amber = anomaly (red is reserved
         for signature-confirmed problems, ticket #4).
     -->
@@ -90,7 +94,11 @@
                                  HorizontalScrollBarVisibility="Disabled">
             <StackPanel x:Name="SimpleContent" Margin="0" VerticalAlignment="Top">
 
-                <!-- Verdict card: status dot + one-line verdict (updated live) -->
+                <!-- Verdict card: status dot + one-line verdict (updated live).
+                     First content row of the Simple view (issue #2 follow-up,
+                     first-row-align): starts flush under the header's shared
+                     16 px bottom margin - the same line the Advanced view's
+                     WRITING NOW strip starts on (no top margin of its own). -->
                 <Border x:Name="VerdictCard"
                         Background="{StaticResource CardBackgroundBrush}"
                         BorderBrush="{StaticResource CardBorderBrush}"
