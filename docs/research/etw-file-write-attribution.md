@@ -339,3 +339,84 @@ Source: https://raw.githubusercontent.com/repnz/etw-providers-docs/master/Manife
    - No non-admin fallback exists that answers "which process wrote N bytes to which file" (USN: no PID/no bytes +
      no names on NTFS; RDCW: no PID/no bytes; 4663: admin setup, no bytes). If elevation is refused, deep scan is
      simply unavailable - say so in the UI rather than degrading to a weaker source.
+
+---
+
+## Spike addendum - ticket #22, measured on real hardware (2026-12-10)
+
+Throwaway tracer (kept OUT of the repo, %TEMP%\opencode\spike-22-tracer\) ran a named
+"SSDWatchdog-Spike22" session, keywords 0x1290 (FILENAME|CREATE|WRITE|CREATE_NEW_FILE), 128 MB
+buffers, lowest-priority consumer, aggregate-and-discard, on Win11 26H2 (build 26300), 32 GB.
+Verdict + full numbers: docs/adr/0002-deep-scan-via-kernel-file-etw.md. Findings below are the
+decoding knowledge ticket #24 (real source) needs.
+
+### A1. Manifest verified live; event versions
+- `wevtutil gp Microsoft-Windows-Kernel-File /ge /gm` works WITHOUT admin and the live 26H2
+  manifest matches the repnz 18990 snapshot exactly (keywords, EID set, v0/v1 pairs, v1-only
+  31-34). The Area 1 XML remains the decoding spec.
+- On 26H2 the provider emits **v1 only** for EID 12/16/30; 10/11 are v0-only (no v1 exists).
+  Decoders must still handle v0 (older builds) - TDH does this automatically.
+- TDH-observed field names (runtime, via RegisteredTraceEventParser + PayloadNames):
+  - 12/1 + 30/1 (CreateArgs_V1): Irp, FileObject, IssuingThreadId, CreateOptions,
+    CreateAttributes, ShareAccess, FileName
+  - 16/1 (ReadArgs_V1, Write reuses the Read template): ByteOffset, Irp, FileObject, FileKey,
+    IssuingThreadId, IOSize, IOFlags, ExtraFlags
+  - 10/0 + 11/0 (NameCreateArgs): FileKey, FileName
+- Manifest layout (x64 TDH natural alignment; pinned by the tracer selftest): v0 Create =
+  Irp@0, ThreadId@8, FileObject@16, CreateOptions@24, CreateAttributes@28, ShareAccess@32,
+  FileName@36; v1 Create = Irp@0, FileObject@8, IssuingThreadId@16, CreateOptions@20,
+  CreateAttributes@24, ShareAccess@28, FileName@32; v0 Write = ByteOffset@0, Irp@8, ThreadId@16,
+  FileObject@24, FileKey@32, IOSize@40, IOFlags@44 (48 B); v1 Write = ByteOffset@0, Irp@8,
+  FileObject@16, FileKey@24, IssuingThreadId@32, IOSize@36, IOFlags@40, ExtraFlags@44 (48 B).
+
+### A2. Path shape - NOT drive letters
+Every FileName in the window arrived as `\Device\HarddiskVolumeN\...` (e.g.
+`\Device\HarddiskVolume4\Users\tonyc\...`). No `\??\D:\...` or drive-letter shape was observed.
+The product's per-drive rows need volume->drive mapping (Kernel-IO's VolumeMountStart events
+carry VolumeGuid + VolumeName - a lead for that mapping). A volume normalizer that only knows
+drive letters dumps everything into a relative-path bucket (measured: 744.76 MB went to
+"<relative>" in the spike tracer).
+
+### A3. Correlation keys
+- FileObject (EID 12/30 Create -> EID 16 Write) is the ONLY correlation key available without
+  FILEIO: Create events do NOT carry FileKey, so the NameCreate/NameDelete FileKey->name maps
+  cannot join to Writes. With FILEIO enabled, Close/Cleanup (FileObject + FileKey) would add
+  eviction signals - and FileKey might become joinable; unmeasured here (ticket fixed the subset).
+- Pointer reuse is REAL and was measured: 124 MiB of the window's 857.5 MiB write bytes (14.5%;
+  upper bound ~18% with suspicious rows) was attributed to stale names - e.g. a 190 KB DLL with
+  LastWriteTime a month old absorbing 124 MiB "writes". Mechanism: file A in-window maps pointer
+  P->name; A closes (no Close event without FILEIO); P reused by file B created BEFORE the window
+  (no in-window Create re-Sets P); B's writes hit stale N. Mitigations for #24: FILEIO eviction
+  (volume cost unknown), shorter TTL, bounded LRU, and the Q8 degraded-attribution copy. Never
+  present rows as exact.
+
+### A4. TraceEvent 4.0.2 API traps (verified empirically)
+- **EnableProvider's bool return is NOT a success signal** - it returns m_restarted (true only
+  when it stopped+recreated an existing session). A new session returns false on SUCCESS. Real
+  failures THROW: non-elevated -> UnauthorizedAccessException "Error Starting ETW: Access Denied
+  (Administrator rights required to start ETW)". Success = no exception.
+- Session lifecycle: default options (no NoRestartOnCreate) RECLAIM stale sessions of the name
+  (RestartIfExist on 0xB7 HANDLEEXISTS) - good crash recovery, verified across runs. Dispose
+  stops the session; a crashed consumer can leave an orphan session that the next run reclaims.
+  EventsLost is an int property - read it BEFORE dispose.
+- Delivery latency: real-time buffers batch; measured consumer lag avg 1,205 ms / max 2,975 ms
+  under load (avg ~1.7 s idle). Product UX: aggregates update with ~1-3 s latency.
+- Volume/loss measured: 2,626 ev/s average under load (peak second 37,960 writes), EventsLost 0
+  with the mitigations in place; consumer CPU 0.35% of one core; ~5.7 MiB/s file-write traffic.
+- mmap finding: dirty pages are invisible until flushed - a 128 MB mmap writer produced ZERO
+  Write events during its 64 s chunk phase; all 128 MB surfaced in the FlushViewOfFile burst
+  (648 ms) under the WRITER's PID (not System, not missed). Killed-without-flush late-flush
+  attribution untested.
+
+### A5. Single-file publish strip (verified)
+- The package props add <None> CopyToOutputDirectory items for KernelTraceControl.dll +
+  msdia140.dll (arch-matched) and the two COM interop assemblies. For win-x64 single-file the
+  native pair (2,522,616 B) lands NEXT TO the exe (not inside the bundle).
+- Strip that works: remove those <None> items in a target with BeforeTargets="BeforeBuild;..." -
+  hooking only BeforePublish is too late (CopyToPublishDirectory=Always propagation is computed
+  earlier). Stripped publish = exe + pdb only; exe size identical (77,380,710 B) -> nothing was
+  lost from the bundle.
+- Dia2Lib.dll + TraceReloggerLib.dll (82 KB) never appear in the single-file publish at all
+  (zero exe-size impact); they only ride in plain build output via a NuGet copy path that
+  Reference-item removal cannot reach. No action needed for single-file shipping.
+- Smoke: stripped exe runs a real named-session ETW capture (10 s, 4,430 events, 0 lost).
