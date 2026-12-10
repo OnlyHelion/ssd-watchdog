@@ -222,7 +222,7 @@ public sealed class AdvancedViewData
 
             if (!wear.SmartAvailable)
             {
-                card.NoteText = AdvancedViewCopy.WearUnavailableNote;
+                card.NoteText = AdvancedViewCopy.WearUnavailableNoteFor(wear);
             }
             else if (wear.PercentOfRatedEndurance is { } percent)
             {
@@ -435,7 +435,7 @@ public sealed class AdvancedViewData
 
         if (!wear.SmartAvailable)
         {
-            card.NoteText = AdvancedViewCopy.WearUnavailableNote;
+            card.NoteText = AdvancedViewCopy.WearUnavailableNoteFor(wear);
         }
         else if (wear.PercentOfRatedEndurance is { } percent)
         {

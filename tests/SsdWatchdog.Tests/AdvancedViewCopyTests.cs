@@ -328,6 +328,36 @@ public class AdvancedViewCopyTests
     [Fact]
     public void SelfFootprintNoteIsTheDogfoodingClaim() =>
         Assert.Equal("Measured with the same counters SSD Watchdog watches.", AdvancedViewCopy.SelfFootprintNote);
+
+    // ---------- unreadable-drive note selection (ticket #12) ----------
+
+    [Fact]
+    public void ADriveWhoseSmartIsSwitchedOffGetsTheSwitchedOffNote()
+    {
+        // Ticket #12: enabled=false with no health data is a stable drive-level
+        // state, not a read failure - the note says so and points at the way
+        // back (an elevated prompt's one command, or the vendor tool).
+        string note = AdvancedViewCopy.WearUnavailableNoteFor(
+            SmartFixtures.Wear(null, null, null, null, null, smartAvailable: false, smartSupport: SmartSupportState.Disabled));
+        Assert.Equal(AdvancedViewCopy.SmartDisabledNote, note);
+        Assert.Contains("SMART is switched off on this drive", note, StringComparison.Ordinal);
+        Assert.Contains("smartctl -s on", note, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AGenuineReadFailureKeepsTheGenericNote()
+    {
+        // Unknown, enabled-but-failed and unsupported drives all keep the
+        // existing generic read-failure copy - the switched-off note is only
+        // for the drive-level state the report actually stated.
+        foreach (SmartSupportState support in new[]
+            { SmartSupportState.Unknown, SmartSupportState.Enabled, SmartSupportState.Unsupported })
+        {
+            string note = AdvancedViewCopy.WearUnavailableNoteFor(
+                SmartFixtures.Wear(null, null, null, null, null, smartAvailable: false, smartSupport: support));
+            Assert.Equal(AdvancedViewCopy.WearUnavailableNote, note);
+        }
+    }
 }
 
 /// <summary>
@@ -341,8 +371,10 @@ internal static class SmartFixtures
         double? writtenTb,
         double? ratedTbwTb,
         long? powerOnHours,
-        bool? healthPassed) => new(
-        SmartAvailable: true,
+        bool? healthPassed,
+        bool smartAvailable = true,
+        SmartSupportState smartSupport = SmartSupportState.Unknown) => new(
+        SmartAvailable: smartAvailable,
         Source: percent is null ? WearSource.None : WearSource.CuratedEndurance,
         PercentOfRatedEndurance: percent,
         WrittenTb: writtenTb,
@@ -354,7 +386,8 @@ internal static class SmartFixtures
         PendingSectors: 0,
         UncorrectableSectors: 0,
         SpareAvailablePercent: null,
-        ModelName: "TestModel");
+        ModelName: "TestModel",
+        SmartSupport: smartSupport);
 
     public static IncidentEpisode Episode(
         IncidentKind kind,
