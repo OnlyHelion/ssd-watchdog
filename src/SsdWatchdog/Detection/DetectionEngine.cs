@@ -273,6 +273,32 @@ public sealed class DetectionEngine
             .ToList();
 
     /// <summary>
+    /// Seeds the rolling 24 h budget window at startup from persisted rollup
+    /// rows, so a mid-day restart continues the day's figures (the leaderboard
+    /// 's copy says "last 24 hours"; the daily budget is an absolute allowance
+    /// over the window) instead of resetting them to zero. Each row becomes a
+    /// chunk at its true minute stamp, so seeded writes age out at their real
+    /// time. Called on the startup thread before the monitor loop starts, so
+    /// it never races the monitor thread's accumulation. Seeds nothing by
+    /// itself: the first tick's budget check sees the seeded totals like any
+    /// accumulation - a writer already over budget before the restart trips.
+    /// </summary>
+    public void SeedBudgetChunks(IReadOnlyList<(string ProcessName, DateTimeOffset Time, double Bytes)> chunks)
+    {
+        foreach (var (processName, time, bytes) in chunks)
+        {
+            if (bytes <= 0)
+            {
+                continue;
+            }
+
+            var list = _budgetChunks.TryGetValue(processName, out var existing) ? existing : [];
+            list.Add((time, bytes));
+            _budgetChunks[processName] = list;
+        }
+    }
+
+    /// <summary>
     /// Per-device wear reports from the latest SMART feed - the Advanced view's
     /// exposure surface (ticket #8). Devices without a Simple-view drive letter
     /// still appear here.

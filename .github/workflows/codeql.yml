@@ -25,7 +25,9 @@ jobs:
         uses: github/codeql-action/init@v3
         with:
           languages: csharp
-          build-mode: auto
+          # C# extraction is source-based; the CLI accepts none/autobuild/manual
+          # (the docs baseline's 'auto' is invalid and failed every run).
+          build-mode: none
 
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@v3
