@@ -19,7 +19,12 @@ namespace SsdWatchdog.Updates;
 /// </summary>
 public sealed class GitHubReleasesFeed : IReleaseFeed
 {
-    /// <summary>The only outbound URL the app is allowed to contact (spec).</summary>
+    /// <summary>
+    /// The only API endpoint the app contacts (spec): the latest-release query.
+    /// Ticket #28's update handoff also downloads release assets - from this
+    /// same repo's release pages (<see cref="UpdateHandoff.AssetDownloadUrl"/>),
+    /// never from anywhere else.
+    /// </summary>
     public const string LatestReleaseApiUrl =
         "https://api.github.com/repos/OnlyHelion/ssd-watchdog/releases/latest";
 

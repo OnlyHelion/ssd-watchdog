@@ -129,7 +129,7 @@
                         <TextBlock x:Name="UpdateNoticeText"
                                    TextWrapping="Wrap" VerticalAlignment="Center" />
                         <Button x:Name="UpdateNoticeButton"
-                                Content="{x:Static upd:UpdateCopy.ViewReleaseButton}"
+                                Content="{x:Static upd:UpdateCopy.UpdateButton}"
                                 Style="{StaticResource GhostToggleStyle}"
                                 Margin="12,0,0,0" VerticalAlignment="Center"
                                 Click="UpdateNoticeButton_Click" />
