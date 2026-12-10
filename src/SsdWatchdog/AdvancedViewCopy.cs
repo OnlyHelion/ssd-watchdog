@@ -578,9 +578,18 @@ public static class AdvancedViewCopy
     public const string DrillDownEnableHint =
         "Deep scan attributes writes to files and volumes - enable it to see them.";
 
-    /// <summary>The drill-down panel's close action + its screen-reader name.</summary>
+    /// <summary>
+    /// The drill-down panel's close action + its screen-reader name.
+    /// </summary>
     public const string DrillDownCloseButtonLabel = "Close";
     public const string DrillDownCloseUiaName = "Close file detail";
+
+    /// <summary>
+    /// The leaderboard row's screen-reader help text (ticket #26): the row
+    /// is ONE click target opening the writer's drill-down.
+    /// </summary>
+    public const string DrillDownRowHelpText =
+        "Show which files and volumes this writer's writes land on";
 
     // ---------- exposure panel ----------
 

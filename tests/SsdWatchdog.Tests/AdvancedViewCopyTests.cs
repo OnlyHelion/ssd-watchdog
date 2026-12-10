@@ -482,6 +482,7 @@ public class AdvancedViewCopyTests
             AdvancedViewCopy.DrillDownVolumesHeading,
             AdvancedViewCopy.DrillDownFilesHeading,
             AdvancedViewCopy.DrillDownEnableHint,
+            AdvancedViewCopy.DrillDownRowHelpText,
             AdvancedViewCopy.DrillDownTitle("chrome"),
             AdvancedViewCopy.DrillDownNoDataNote("chrome"),
             AdvancedViewCopy.DrillDownFilesShownNote(10, 200),
