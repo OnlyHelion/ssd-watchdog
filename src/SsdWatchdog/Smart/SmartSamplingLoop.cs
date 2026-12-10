@@ -25,8 +25,10 @@ using System.Diagnostics;
 /// <see cref="SchedulePostEnableRefresh"/> re-reads THAT device once a few
 /// seconds later (same reader/mapping path) and refreshes the wear line(s).
 /// It never elevates, never retries a cancelled elevation, and the hourly
-/// cycle's retry above never touches it - a switched-off device stays
-/// non-retried by the hourly cadence.
+/// cycle's mechanisms never touch it - the in-cycle retry (ticket #11, plus
+/// ticket #33's confirming re-read of a switched-off report) is a fleet-level
+/// cadence mechanism of its own, and a switched-off device gets its
+/// confirmation there, never here.
 /// </summary>
 public sealed class SmartSamplingLoop : IDisposable
 {
@@ -234,8 +236,9 @@ public sealed class SmartSamplingLoop : IDisposable
     ///
     /// Nothing here ever elevates or re-elevates: the click already happened
     /// (the launcher owns that), and this is a plain read. The hourly
-    /// cycle's in-cycle retry (ticket #11) is a separate mechanism and never
-    /// touches this path - a switched-off device stays non-retried there.
+    /// cycle's in-cycle retry (ticket #11, plus ticket #33's confirming
+    /// re-read of a switched-off report) is a separate mechanism and never
+    /// touches this path.
     ///
     /// One pending refresh at a time: a newer Enable click replaces the
     /// pending one (the fresher intent wins).
@@ -379,14 +382,20 @@ public sealed class SmartSamplingLoop : IDisposable
     /// <summary>
     /// Whether the cycle earned its one in-cycle retry (ticket #11): any
     /// device whose snapshot came back unreadable - unless the report says
-    /// the drive itself has SMART switched off or unsupported (ticket #12):
-    /// those states are stable, and retrying them every hour would be
-    /// pointless. Unknown and enabled failures are transient more often than
-    /// not (device busy, start-up contention, a flaky first read) and the
-    /// retry recovers them in-cycle.
+    /// the drive has no SMART support at all (unsupported: structural and
+    /// stable, ticket #12). Unknown and enabled failures are transient more
+    /// often than not (device busy, start-up contention, a flaky first read)
+    /// and the retry recovers them in-cycle. Ticket #33: the switched-off
+    /// report joins the retry set as a CONFIRMING re-read - smartmontools
+    /// decides "enabled" through ONE SMART RETURN STATUS probe (non-elevated
+    /// Windows: the IDENTIFY is OS-cached), and ANY failure of that command
+    /// reads exactly like a disabled drive, so a single enabled=false is not
+    /// yet confirmation; two agreeing reads are. A genuinely switched-off
+    /// drive agrees on the re-read and keeps its notice; a transient one is
+    /// corrected in-cycle by the better-attempt merge.
     /// </summary>
     private static bool NeedsSmartRetry(IReadOnlyList<SmartDeviceSnapshot> snapshots) =>
-        snapshots.Any(s => !s.IsReadable && s.SmartSupport is SmartSupportState.Unknown or SmartSupportState.Enabled);
+        snapshots.Any(s => !s.IsReadable && s.SmartSupport is SmartSupportState.Unknown or SmartSupportState.Enabled or SmartSupportState.Disabled);
 
     /// <summary>
     /// Merge the retry attempt into the first attempt's observations, per
