@@ -137,6 +137,17 @@
                 </Setter.Value>
             </Setter>
         </Style>
+        <!-- Inline ghost action (ticket #12's refinement): the switched-off
+             notice's [Enable] button, compacted for inside a row/card. Same
+             quiet action family as the header's toggle - transparent fill,
+             subtle-border outline at the button radius, muted text, hover
+             lights the accent blue over a faint blue tint (the same WCAG AA
+             pairs the ghost family already passes); only padding and font
+             size shrink to fit beside the notice's sentence. -->
+        <Style x:Key="GhostInlineButtonStyle" TargetType="Button" BasedOn="{StaticResource GhostToggleStyle}">
+            <Setter Property="Padding" Value="10,3" />
+            <Setter Property="FontSize" Value="12" />
+        </Style>
         <!-- Chip texts (the prototype's chip vocabulary): 11px/700 on the
              tinted backgrounds above. WPF has no letter-spacing or
              text-transform - noted deviation; the tints composite exactly

@@ -19,6 +19,15 @@ public interface ISmartReader
     /// throws; per-device failures surface as IsReadable=false snapshots.
     /// </summary>
     Task<IReadOnlyList<SmartDeviceSnapshot>> ReadFleetAsync(CancellationToken cancellationToken);
+
+    /// <summary>
+    /// One targeted read of a single device (ticket #12's refinement: the
+    /// post-enable re-read after the user's explicit Enable click). Same
+    /// graceful contract as the fleet read: never throws; a failed read is an
+    /// unreadable snapshot. Null only when the device cannot be addressed at
+    /// all (the bundled smartctl is missing).
+    /// </summary>
+    Task<SmartDeviceSnapshot?> ReadDeviceAsync(string device, string? typeHint, CancellationToken cancellationToken);
 }
 
 /// <summary>
@@ -33,9 +42,13 @@ public interface ISmartReader
 ///   - the envelope's smart_support block (available + enabled) becomes the
 ///     snapshot's SmartSupport state (ticket #12): a drive-level "switched
 ///     off" is a distinct state from a genuine read failure.
-/// Read-only options only: never -t (self-tests) or -s (settings) - those
-/// change device state and need admin (spec: core detection never requires
-/// admin, and the app must not alter drives).
+/// Read-only options only on every read path: never -t (self-tests) or -s
+/// (settings) - those change device state and need admin (spec: core detection
+/// never requires admin). Ticket #12's refinement adds ONE exception outside
+/// this class: the switched-off notice's [Enable] button
+/// (<see cref="SmartEnableLauncher"/>) runs the bundled smartctl's "-s on"
+/// for one device, elevated, on the user's explicit click - and nothing else
+/// in the app ever elevates or runs -s.
 ///
 /// smartctl-nc.exe is the GUI-subsystem variant: spawning it hourly from a
 /// tray app never flashes a console window. drivedb.h sits beside it (bundled
@@ -82,10 +95,31 @@ public sealed class SmartctlReader : ISmartReader
     }
 
     /// <summary>
+    /// One targeted read of a single device (ticket #12's refinement: the
+    /// post-enable re-read). Same read shape and graceful contract as the
+    /// fleet read's per-device step - the type hint addresses the device
+    /// exactly as scan-open reported it. Null only when the bundled smartctl
+    /// is missing (nothing can be read at all).
+    /// </summary>
+    public async Task<SmartDeviceSnapshot?> ReadDeviceAsync(string device, string? typeHint, CancellationToken cancellationToken)
+    {
+        string? smartctl = LocateSmartctl();
+        if (smartctl is null)
+        {
+            Debug.WriteLine("[ssd-watchdog] smartctl-nc.exe not found beside the app; targeted read unavailable.");
+            return null;
+        }
+
+        return await ReadDeviceAsync(smartctl, device, typeHint, cancellationToken);
+    }
+
+    /// <summary>
     /// The bundled smartctl lives in a smartmontools subfolder beside the exe
     /// (drivedb.h beside it, as smartmontools requires). Null when missing.
+    /// Internal so the enable launcher addresses the SAME binary (and the
+    /// same folder it must run from) as the read paths.
     /// </summary>
-    private static string? LocateSmartctl()
+    internal static string? LocateSmartctl()
     {
         try
         {
@@ -144,11 +178,21 @@ public sealed class SmartctlReader : ISmartReader
 
         var (exitCode, stdout, stderr) = await RunAsync(smartctl, arguments, InvocationTimeout, cancellationToken);
 
-        if (stdout.Trim().Length == 0)
-        {
-            return Unreadable(device, exitCode, stderr.Trim().Length > 0 ? stderr.Trim() : $"smartctl produced no output (exit {exitCode})");
-        }
+        SmartDeviceSnapshot snapshot = stdout.Trim().Length == 0
+            ? Unreadable(device, exitCode, stderr.Trim().Length > 0 ? stderr.Trim() : $"smartctl produced no output (exit {exitCode})")
+            : ParseOrUnreadable(device, stdout, exitCode);
 
+        // The scan-open type hint rides the snapshot (ticket #12's refinement):
+        // every surface that addresses the device again - the post-enable
+        // re-read, the Enable action - addresses it exactly as the fleet read
+        // did. Null when scan-open reported no hint.
+        return string.IsNullOrEmpty(typeHint) ? snapshot : snapshot with { TypeHint = typeHint };
+    }
+
+    /// <summary>Parse one device report, degrading an unparseable envelope to
+    /// the graceful unreadable snapshot (never an exception).</summary>
+    private static SmartDeviceSnapshot ParseOrUnreadable(string device, string stdout, int exitCode)
+    {
         try
         {
             return ParseReport(device, stdout, exitCode);

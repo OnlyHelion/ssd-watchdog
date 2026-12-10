@@ -27,8 +27,10 @@ public enum SmartSupportState
 
     /// <summary>SMART is supported but switched off at the drive level. The state
     /// is stable - it does not heal on its own; an elevated 'smartctl -s on' or the
-    /// drive vendor's tool turns it back on (the app itself never does: read-only,
-    /// unelevated, ticket #12).</summary>
+    /// drive vendor's tool turns it back on. Ticket #12's refinement: the notice
+    /// pairs with an [Enable] button that runs the bundled smartctl elevated on
+    /// the user's explicit click - the ONLY path in the app that elevates or runs
+    /// -s (never on startup, never automatically, never a retry of a cancel).</summary>
     Disabled,
 
     /// <summary>The drive/controller reports no SMART support at all
@@ -107,6 +109,11 @@ public readonly record struct SmartAttribute(int Id, string Name, int Normalized
 /// itself (the envelope's smart_support block). Defaults to
 /// <see cref="SmartSupportState.Unknown"/> - a read that produced no report
 /// (no output, unparseable JSON) never claims more than it saw.</param>
+/// <param name="TypeHint">The <c>-d</c> type hint <c>--scan-open</c> reported for the
+/// device (e.g. "sat" behind a RAID controller), or null when scan-open reported
+/// none. Not part of the report itself - the reader carries it so every surface
+/// that addresses the device again (ticket #12's Enable action, the post-enable
+/// targeted re-read) can address it exactly as the fleet read did.</param>
 public sealed record SmartDeviceSnapshot(
     string DeviceName,
     string ModelName,
@@ -127,7 +134,8 @@ public sealed record SmartDeviceSnapshot(
     int? CriticalWarning = null,
     long? MediaErrors = null,
     IReadOnlyList<SmartAttribute>? Attributes = null,
-    SmartSupportState SmartSupport = SmartSupportState.Unknown);
+    SmartSupportState SmartSupport = SmartSupportState.Unknown,
+    string? TypeHint = null);
 
 /// <summary>
 /// One SMART reading bound to the Simple view's drive letter, when the physical
@@ -166,6 +174,14 @@ public sealed record SmartWearObservation(string? Drive, SmartDeviceSnapshot Sna
 /// drive itself (ticket #12). The wear lines use it to tell a drive-level
 /// "switched off" state apart from a genuine read failure; it rides along with
 /// the wear info so both views' copy seams can decide.</param>
+/// <param name="DeviceName">The smartctl device name the reading came from
+/// (e.g. "/dev/sde"). The wear line for a switched-off drive pairs with the
+/// one action that turns SMART back on, and that action addresses the device
+/// by this name (ticket #12's refinement) - so the identity rides the wear
+/// info to both views. Empty when a fixture builds a WearInfo without one.</param>
+/// <param name="TypeHint">The <c>-d</c> type hint scan-open reported for the
+/// device (null when none), carried so the enable action can address the
+/// device exactly as the fleet read did (ticket #12's refinement).</param>
 public sealed record WearInfo(
     bool SmartAvailable,
     WearSource Source,
@@ -181,7 +197,9 @@ public sealed record WearInfo(
     int? SpareAvailablePercent,
     string ModelName,
     SmartDeviceProtocol Protocol = SmartDeviceProtocol.Unknown,
-    SmartSupportState SmartSupport = SmartSupportState.Unknown);
+    SmartSupportState SmartSupport = SmartSupportState.Unknown,
+    string DeviceName = "",
+    string? TypeHint = null);
 
 /// <summary>
 /// Per-device wear as the engine last computed it - the exposure surface for the
