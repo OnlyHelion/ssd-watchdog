@@ -84,7 +84,6 @@ public sealed class DeepScanController : IDisposable
     private volatile bool _connected;
     private TaskCompletionSource<DeepScanTaskResultMessage>? _taskResultTcs;
     private TaskCompletionSource<DeepScanShutdownResultMessage>? _shutdownResultTcs;
-    private DeepScanStatsMessage? _lastStats;
     private DateTime _lastRevivalUtc = DateTime.MinValue;
 
     public DeepScanController(PersistenceConfig persistenceConfig, IRollupStore store, bool initialEnabled)
@@ -104,10 +103,6 @@ public sealed class DeepScanController : IDisposable
     /// <summary>Whether attribution is degraded right now (the loss signal
     /// showed dropped events; #26's degraded chip reads this).</summary>
     public bool IsDegraded => _aggregator.IsDegraded;
-
-    /// <summary>The most recent collector stats message (verification +
-    /// future diagnostics), or null before the first one.</summary>
-    public DeepScanStatsMessage? LastStats => _lastStats;
 
     /// <summary>Raised when the connected/enabled state changes (any thread;
     /// the composition root marshals to the UI thread).</summary>
@@ -349,7 +344,9 @@ public sealed class DeepScanController : IDisposable
                     _shutdownResultTcs?.TrySetResult(shutdownResult);
                     break;
                 case DeepScanStatsMessage stats:
-                    _lastStats = stats;
+                    // The stats ride the wire (protocol-pinned) and the log
+                    // carries them; no retained state (code-review finding:
+                    // the property was written but read nowhere).
                     Debug.WriteLine($"[ssd-watchdog] deep-scan stats: events {stats.UptimeSec:F0}s uptime, lost {stats.DroppedTotal}, buffered {stats.BufferedEvents}.");
                     break;
             }
