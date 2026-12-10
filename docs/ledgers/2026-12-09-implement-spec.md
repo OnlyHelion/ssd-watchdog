@@ -11,3 +11,7 @@
 ## Hand-check follow-up - #2 header unify + "Simple view" button (fixer, handcheck/header-unify2 @ df80c0f, merged b417a3e)
 - Both headers show the SAME tagline ("keeps an eye on what writes to your drives", single XAML binding); the Advanced "HISTORY & WEAR - <ts>" line is gone (HistoryWearSubLabel deleted from the copy seam - zero refs). Advanced's right button reads "Simple view" (Content + UIA Name equal the visible label; HelpText stays the way-back description). RefreshHeaderSubLine + per-view sub-line machinery removed.
 - 458/458 tests; UIA + PrintWindow green in both views + round trip + restart persistence; config byte-exact.
+
+## Hand-check follow-up - #2 first-row alignment (fixer, handcheck/first-row-align @ 48f5ffb, merged 0bf3027)
+- First content row now starts on the SAME line in both views: the shell header's 16 px bottom margin is the ONE top gap; the dashboard content grid's top margin is gone (0,20,0,22 -> 0,0,0,22, bottom rhythm kept); comments in both XAML files name the shared rule.
+- Pre-fix delta +20 px (Simple verdict-card top 111 vs Advanced WRITING NOW strip top 131, window-local pixel scan; the strip Border has no UIA peer, pixels primary); post-fix delta 0 in both views + round trip + restart. 458/458 tests; UIA + PrintWindow green; dashboard OverlayScrollViewer scroll green via UIA ScrollPattern. Config byte-exact.
