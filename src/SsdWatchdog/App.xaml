@@ -62,29 +62,68 @@
         <SolidColorBrush x:Key="BackBarButtonBackgroundBrush" Color="#1F58A6FF" />
         <SolidColorBrush x:Key="BackBarButtonHoverBackgroundBrush" Color="#3858A6FF" />
 
-        <!-- Tray icon: green disc with a dark check (placeholder mark). -->
+        <!-- Tray icons: the three quick-status marks share one 28x28 bounding
+             box (2..30 in the 32px viewbox) so they read as the same size in
+             the tray; colours are the app's semantic hues (green ok, amber
+             attention, red known problem). Finalised with the user from the
+             2026-12-10 concept sheet: H1 / W2 / K4. -->
         <DrawingImage x:Key="TrayIconImage">
             <DrawingImage.Drawing>
                 <DrawingGroup>
                     <GeometryDrawing Brush="#3FB950"
-                                     Geometry="M16,1 C24.8,1 31,7.2 31,16 C31,24.8 24.8,31 16,31 C7.2,31 1,24.8 1,16 C1,7.2 7.2,1 16,1 Z" />
+                                     Geometry="M16,2 C23.7,2 30,8.3 30,16 C30,23.7 23.7,30 16,30 C8.3,30 2,23.7 2,16 C2,8.3 8.3,2 16,2 Z" />
                     <GeometryDrawing Brush="#0D1117"
                                      Geometry="M8,16.8 L13.6,22.4 L24,12 L21.8,9.8 L13.6,18 L10.2,14.6 Z" />
                 </DrawingGroup>
             </DrawingImage.Drawing>
         </DrawingImage>
 
+        <!-- App icon (window titlebar; the exe/installer/shortcut .ico is
+             generated from assets/ssd-watchdog.svg by assets/make-ico.ps1):
+             shield guarding a write pulse, one amber anomaly (A2 + A1 blend,
+             concept sheet 2026-12-10). -->
+        <DrawingImage x:Key="AppIconImage">
+            <DrawingImage.Drawing>
+                <DrawingGroup>
+                    <GeometryDrawing Brush="#161B22">
+                        <GeometryDrawing.Geometry>
+                            <PathGeometry Figures="M64,14 L106,30 V62 C106,90 88,108 64,116 C40,108 22,90 22,62 V30 Z" />
+                        </GeometryDrawing.Geometry>
+                        <GeometryDrawing.Pen>
+                            <Pen Brush="#3FB950" Thickness="5" LineJoin="Round" />
+                        </GeometryDrawing.Pen>
+                    </GeometryDrawing>
+                    <GeometryDrawing>
+                        <GeometryDrawing.Geometry>
+                            <PathGeometry Figures="M38,64 L52,64 L58,48 L68,80 L74,64 L90,64" />
+                        </GeometryDrawing.Geometry>
+                        <GeometryDrawing.Pen>
+                            <Pen Brush="#3FB950" Thickness="6" StartLineCap="Round" EndLineCap="Round" LineJoin="Round" />
+                        </GeometryDrawing.Pen>
+                    </GeometryDrawing>
+                    <GeometryDrawing Brush="#D29922">
+                        <GeometryDrawing.Geometry>
+                            <EllipseGeometry Center="90,64" RadiusX="6" RadiusY="6" />
+                        </GeometryDrawing.Geometry>
+                    </GeometryDrawing>
+                </DrawingGroup>
+            </DrawingImage.Drawing>
+        </DrawingImage>
+
         <!-- Tray icon variants (code-review finding 6): the quick status
-             follows the live verdict - amber disc with a dark exclamation
-             (attention: excessive writing or an early warning), red disc
-             (signature-confirmed known problem). Same placeholder-mark
-             geometry as the green check; the colours are the app's semantic
-             hues (AmberBrush / ProblemBrush). -->
+             follows the live verdict. Same 28x28 bounding box as the healthy
+             mark so all three read the same size in the tray: amber rounded
+             square with a dark exclamation (attention: excessive writing or
+             an early warning), red rounded triangle (signature-confirmed
+             known problem). -->
         <DrawingImage x:Key="TrayIconWarningImage">
             <DrawingImage.Drawing>
                 <DrawingGroup>
-                    <GeometryDrawing Brush="#D29922"
-                                     Geometry="M16,1 C24.8,1 31,7.2 31,16 C31,24.8 24.8,31 16,31 C7.2,31 1,24.8 1,16 C1,7.2 7.2,1 16,1 Z" />
+                    <GeometryDrawing Brush="#D29922">
+                        <GeometryDrawing.Geometry>
+                            <RectangleGeometry Rect="2,2,28,28" RadiusX="8" RadiusY="8" />
+                        </GeometryDrawing.Geometry>
+                    </GeometryDrawing>
                     <GeometryDrawing Brush="#0D1117"
                                      Geometry="M14.4,6.8 L17.6,6.8 L17,18.6 L15,18.6 Z M16,21.4 C17.2,21.4 18.2,22.4 18.2,23.6 C18.2,24.8 17.2,25.8 16,25.8 C14.8,25.8 13.8,24.8 13.8,23.6 C13.8,22.4 14.8,21.4 16,21.4 Z" />
                 </DrawingGroup>
@@ -93,10 +132,16 @@
         <DrawingImage x:Key="TrayIconKnownProblemImage">
             <DrawingImage.Drawing>
                 <DrawingGroup>
-                    <GeometryDrawing Brush="#F85149"
-                                     Geometry="M16,1 C24.8,1 31,7.2 31,16 C31,24.8 24.8,31 16,31 C7.2,31 1,24.8 1,16 C1,7.2 7.2,1 16,1 Z" />
+                    <GeometryDrawing Brush="#F85149">
+                        <GeometryDrawing.Geometry>
+                            <PathGeometry Figures="M16,3.9 L30,28.1 L2,28.1 Z" />
+                        </GeometryDrawing.Geometry>
+                        <GeometryDrawing.Pen>
+                            <Pen Brush="#F85149" Thickness="2.5" LineJoin="Round" />
+                        </GeometryDrawing.Pen>
+                    </GeometryDrawing>
                     <GeometryDrawing Brush="#0D1117"
-                                     Geometry="M14.4,6.8 L17.6,6.8 L17,18.6 L15,18.6 Z M16,21.4 C17.2,21.4 18.2,22.4 18.2,23.6 C18.2,24.8 17.2,25.8 16,25.8 C14.8,25.8 13.8,24.8 13.8,23.6 C13.8,22.4 14.8,21.4 16,21.4 Z" />
+                                     Geometry="M14.6,12.4 L17.4,12.4 L16.9,20.9 L15.1,20.9 Z M16,21.5 C17.1,21.5 18,22.4 18,23.5 C18,24.6 17.1,25.5 16,25.5 C14.9,25.5 14,24.6 14,23.5 C14,22.4 14.9,21.5 16,21.5 Z" />
                 </DrawingGroup>
             </DrawingImage.Drawing>
         </DrawingImage>
