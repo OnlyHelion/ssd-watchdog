@@ -98,7 +98,7 @@
         runtime - verified: the publish output stays ONE exe, no stray
         e_sqlite3.dll). Raw ADO.NET, no EF Core: the footprint stays small.
     -->
-    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.16" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.1" />
   </ItemGroup>
 
   <ItemGroup>
