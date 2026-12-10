@@ -281,11 +281,15 @@
             </Setter>
         </Style>
 
-        <!-- Dismiss action chip (A1's chip-fix vocabulary): green tint, as a
-             real button (the timeline's dismiss action, ticket #8). -->
+        <!-- Action chip (the timeline's Dismiss, the drill-down's Close):
+             amber attention family - the Anomaly chip's tint + AmberLight
+             text, hover deepening the tint at the family's usual alpha -
+             not the green Fix-chip vocabulary it began as. An action that
+             asks for attention reads as attention, not as a fix (hand-check
+             round 1, ticket #30). -->
         <Style x:Key="ChipActionButtonStyle" TargetType="Button">
-            <Setter Property="Background" Value="{StaticResource ChipFixBackgroundBrush}" />
-            <Setter Property="Foreground" Value="{StaticResource HealthyLightBrush}" />
+            <Setter Property="Background" Value="{StaticResource ChipAnomalyBackgroundBrush}" />
+            <Setter Property="Foreground" Value="{StaticResource AmberLightBrush}" />
             <Setter Property="BorderThickness" Value="0" />
             <Setter Property="Padding" Value="8,2" />
             <Setter Property="FontSize" Value="11" />
@@ -301,7 +305,7 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter Property="Background" Value="#383FB950" />
+                                <Setter Property="Background" Value="#38D29922" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
