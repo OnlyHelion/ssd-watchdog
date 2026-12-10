@@ -155,7 +155,8 @@ public class AdvancedViewDataTests
         double? writtenTb = null,
         double? ratedTbwTb = null,
         long? powerOnHours = null,
-        bool smartAvailable = true) => new(
+        bool smartAvailable = true,
+        SmartSupportState smartSupport = SmartSupportState.Unknown) => new(
         deviceName,
         "Samsung SSD 990 EVO Plus 2TB",
         SmartDeviceProtocol.Nvme,
@@ -174,7 +175,8 @@ public class AdvancedViewDataTests
             UncorrectableSectors: 0,
             SpareAvailablePercent: null,
             ModelName: "Samsung SSD 990 EVO Plus 2TB",
-            Protocol: SmartDeviceProtocol.Nvme),
+            Protocol: SmartDeviceProtocol.Nvme,
+            SmartSupport: smartSupport),
         DateTimeOffset.UtcNow);
 
     private static LiveWritesSnapshot NoLive => new([], false, DateTimeOffset.UtcNow);
@@ -252,6 +254,59 @@ public class AdvancedViewDataTests
         Assert.Equal("SMART could not be read for this drive.", card.NoteText);
         Assert.False(card.HasRing);
         Assert.False(card.HasWrittenTotal);
+    }
+
+    [Fact]
+    public void ANamedDeviceCardWithSmartSwitchedOffSaysSo()
+    {
+        // Ticket #12: the report says SMART is switched off on this drive - a
+        // stable drive-level state, not a read failure. The card says so and
+        // points at the way back (an elevated prompt's one command, or the
+        // vendor tool), instead of the generic could-not-be-read note.
+        var data = AdvancedViewData.Build(Snapshot(
+            NoLive,
+            [],
+            [Report(null, "/dev/sdb", null, smartAvailable: false, smartSupport: SmartSupportState.Disabled)]),
+            _ => null);
+
+        var card = Assert.Single(data.NamedDevices);
+        Assert.Equal(AdvancedViewCopy.SmartDisabledNote, card.NoteText);
+        Assert.False(card.HasRing);
+        Assert.False(card.HasWrittenTotal);
+    }
+
+    [Fact]
+    public void ADriveCardWithSmartSwitchedOffSaysSo()
+    {
+        // The lettered drive-card path: a mapped snapshot that read unreadable
+        // because the drive's SMART is switched off (the shape ticket #11's
+        // evidence showed on a lettered row) gets the same switched-off note.
+        var data = AdvancedViewData.Build(Snapshot(
+            NoLive, [],
+            driveStatuses:
+            [
+                new DriveStatus(
+                    "E:", DriveState.Healthy, 0, [],
+                    new WearInfo(
+                        SmartAvailable: false,
+                        Source: WearSource.None,
+                        PercentOfRatedEndurance: null,
+                        WrittenTb: null,
+                        RatedTbwTb: null,
+                        HealthPassed: null,
+                        PowerOnHours: null,
+                        TemperatureC: null,
+                        ReallocatedSectors: null,
+                        PendingSectors: null,
+                        UncorrectableSectors: null,
+                        SpareAvailablePercent: null,
+                        ModelName: "ST4000DM004-2CV104",
+                        SmartSupport: SmartSupportState.Disabled)),
+            ]),
+            _ => null);
+
+        var card = Assert.Single(data.DriveCards);
+        Assert.Equal(AdvancedViewCopy.SmartDisabledNote, card.NoteText);
     }
 
     [Fact]

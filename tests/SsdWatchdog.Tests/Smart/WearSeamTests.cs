@@ -513,6 +513,50 @@ public class WearSeamTests
         Assert.False(status.Wear.SmartAvailable); // wear line degrades, detection intact
     }
 
+    // ---------- smart_support state rides the wear info (ticket #12) ----------
+
+    [Fact]
+    public void SmartSwitchedOffRidesTheWearInfoAsItsOwnState()
+    {
+        // Ticket #12: a drive with SMART switched off at the drive level is
+        // unreadable AND says so in the report; both facts ride the wear info
+        // so the copy seams can tell it apart from a genuine read failure.
+        var snapshot = new SmartDeviceSnapshot(
+            DeviceName: "/dev/sdb",
+            ModelName: "ST4000DM004-2CV104",
+            Protocol: SmartDeviceProtocol.Ata,
+            IsReadable: false,
+            ErrorMessage: "Smartctl is unable to read SMART data: SMART is disabled on this drive.",
+            ExitStatus: 2,
+            SmartSupport: SmartSupportState.Disabled);
+
+        var wear = WearFor(snapshot);
+
+        Assert.NotNull(wear);
+        Assert.False(wear.SmartAvailable);
+        Assert.Equal(SmartSupportState.Disabled, wear.SmartSupport);
+    }
+
+    [Fact]
+    public void EnabledSupportCarriesThroughToTheWearInfo()
+    {
+        // The healthy shape: support enabled, report readable - the state
+        // rides along untouched (the copy seams only branch on it when the
+        // read failed).
+        var snapshot = new SmartDeviceSnapshot(
+            DeviceName: "/dev/sdc",
+            ModelName: "Samsung SSD 860 EVO 500GB",
+            Protocol: SmartDeviceProtocol.Ata,
+            SmartStatusPassed: true,
+            SmartSupport: SmartSupportState.Enabled);
+
+        var wear = WearFor(snapshot);
+
+        Assert.NotNull(wear);
+        Assert.True(wear.SmartAvailable);
+        Assert.Equal(SmartSupportState.Enabled, wear.SmartSupport);
+    }
+
     // ---------- per-device exposure + feed semantics ----------
 
     [Fact]

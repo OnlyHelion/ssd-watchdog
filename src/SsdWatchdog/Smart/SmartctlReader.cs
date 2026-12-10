@@ -29,7 +29,10 @@ public interface ISmartReader
 ///   - read each device with <c>--json=c -a &lt;device&gt;</c> (plus the
 ///     <c>-d</c> type hint scan-open reported, e.g. nvme behind stornvme);
 ///   - parse the JSON envelope; a report with no health block at all
-///     (messages-only) is "unreadable" - the graceful-degradation signal.
+///     (messages-only) is "unreadable" - the graceful-degradation signal;
+///   - the envelope's smart_support block (available + enabled) becomes the
+///     snapshot's SmartSupport state (ticket #12): a drive-level "switched
+///     off" is a distinct state from a genuine read failure.
 /// Read-only options only: never -t (self-tests) or -s (settings) - those
 /// change device state and need admin (spec: core detection never requires
 /// admin, and the app must not alter drives).
@@ -167,9 +170,13 @@ public sealed class SmartctlReader : ISmartReader
     /// Parse one smartctl JSON report. "Readable" means the report carries any
     /// health block (smart_status / ATA attributes / NVMe log); a messages-only
     /// envelope (permission denied, undetectable device, ...) is unreadable -
-    /// the graceful-degradation path, never an exception.
+    /// the graceful-degradation path, never an exception. The smart_support
+    /// block (available + enabled) is parsed into the snapshot's SmartSupport
+    /// state (ticket #12) - a drive-level "switched off" is a distinct state,
+    /// not a read failure. Internal for the fixture tests: the envelope
+    /// contract is locked here, the live adapter is verified on real hardware.
     /// </summary>
-    private static SmartDeviceSnapshot ParseReport(string device, string json, int processExitCode)
+    internal static SmartDeviceSnapshot ParseReport(string device, string json, int processExitCode)
     {
         using var document = JsonDocument.Parse(json);
         JsonElement root = document.RootElement;
@@ -239,6 +246,24 @@ public sealed class SmartctlReader : ISmartReader
             powerOnHours = GetLong(nvmeLog, "power_on_hours");
         }
 
+        // smart_support (ticket #12): what the report says about SMART support
+        // on the drive itself. Only what the block stated is carried - a
+        // missing block or field stays Unknown, never a guess.
+        SmartSupportState smartSupport = SmartSupportState.Unknown;
+        if (root.TryGetProperty("smart_support", out var supportElement) &&
+            supportElement.ValueKind == JsonValueKind.Object)
+        {
+            bool? available = GetBoolProperty(supportElement, "available");
+            bool? enabled = GetBoolProperty(supportElement, "enabled");
+            smartSupport = (available, enabled) switch
+            {
+                (false, _) => SmartSupportState.Unsupported,
+                (true, true) => SmartSupportState.Enabled,
+                (true, false) => SmartSupportState.Disabled,
+                _ => SmartSupportState.Unknown,
+            };
+        }
+
         double? temperature = GetDouble(root, "temperature", "current");
         if (temperature is null && hasNvmeLog)
         {
@@ -272,7 +297,8 @@ public sealed class SmartctlReader : ISmartReader
             SpareAvailablePercent: spareAvailable,
             CriticalWarning: hasNvmeLog ? GetInt(nvmeLog, "critical_warning") : null,
             MediaErrors: hasNvmeLog ? GetLong(nvmeLog, "media_errors") : null,
-            Attributes: attributes.Count > 0 ? attributes : null);
+            Attributes: attributes.Count > 0 ? attributes : null,
+            SmartSupport: smartSupport);
     }
 
     /// <summary>ATA raw column: smartctl emits it as a number, or as a string when
@@ -329,6 +355,20 @@ public sealed class SmartctlReader : ISmartReader
             element.TryGetProperty(outer, out var nested) &&
             nested.ValueKind == JsonValueKind.Object &&
             nested.TryGetProperty(inner, out var property) &&
+            (property.ValueKind is JsonValueKind.True or JsonValueKind.False))
+        {
+            return property.GetBoolean();
+        }
+
+        return null;
+    }
+
+    /// <summary>A direct boolean property of one JSON object (the smart_support
+    /// block's available/enabled fields); null when absent or not a boolean.</summary>
+    private static bool? GetBoolProperty(JsonElement element, string name)
+    {
+        if (element.ValueKind == JsonValueKind.Object &&
+            element.TryGetProperty(name, out var property) &&
             (property.ValueKind is JsonValueKind.True or JsonValueKind.False))
         {
             return property.GetBoolean();
