@@ -101,12 +101,15 @@ internal static class ConfigDocument
             Persistence = new PersistenceSection
             {
                 ProcessMinuteWriteFloorMB = persistence.ProcessMinuteWriteFloorBytes / Mb,
+                FileWriteFloorMB = persistence.FileWriteFloorBytes / Mb,
+                FileRollupTopFilesPerProcess = persistence.FileRollupTopFilesPerProcess,
                 RollupFlushMinutes = persistence.RollupFlushInterval.TotalMinutes,
                 RetentionCheckHours = persistence.RetentionCheckInterval.TotalHours,
                 ProcessMinuteRetentionDays = persistence.ProcessMinuteRetentionDays,
                 DriveDayRetentionDays = persistence.DriveDayRetentionDays,
                 SmartHourlyRetentionDays = persistence.SmartHourlyRetentionDays,
                 SelfFootprintRetentionDays = persistence.SelfFootprintRetentionDays,
+                FileMinuteRetentionDays = persistence.FileMinuteRetentionDays,
             },
             Allowlist = detection.Allowlist
                 .Select(e => new AllowlistEntryDto { Name = e.Name, Path = e.Path, Note = e.Note })
@@ -252,6 +255,20 @@ internal static class ConfigDocument
                 v => v * Mb,
                 "persistence.processMinuteWriteFloorMB"),
 
+            FileWriteFloorBytes = Out(
+                persistence?.FileWriteFloorMB,
+                persistenceDefaults.FileWriteFloorBytes,
+                v => v > 0,
+                v => v * Mb,
+                "persistence.fileWriteFloorMB"),
+
+            FileRollupTopFilesPerProcess = Out(
+                persistence?.FileRollupTopFilesPerProcess,
+                persistenceDefaults.FileRollupTopFilesPerProcess,
+                v => v > 0,
+                v => (int)v,
+                "persistence.fileRollupTopFilesPerProcess"),
+
             RollupFlushInterval = Out(
                 persistence?.RollupFlushMinutes,
                 persistenceDefaults.RollupFlushInterval,
@@ -293,6 +310,13 @@ internal static class ConfigDocument
                 v => v > 0,
                 v => (int)v,
                 "persistence.selfFootprintRetentionDays"),
+
+            FileMinuteRetentionDays = Out(
+                persistence?.FileMinuteRetentionDays,
+                persistenceDefaults.FileMinuteRetentionDays,
+                v => v > 0,
+                v => (int)v,
+                "persistence.fileMinuteRetentionDays"),
         };
 
         return new AppConfig(detectionConfig, monitoringConfig, persistenceConfig, MapView(document.View));
@@ -436,12 +460,17 @@ internal static class ConfigDocument
         public string? Note { get; init; }
     }
 
-    /// <summary>The persistence settings (ticket #6): recording floor, flush
-    /// cadence, and the retention windows. Human units, like the rest of the
-    /// file; missing keys keep the built-in defaults.</summary>
+    /// <summary>The persistence settings (ticket #6, extended by ticket #23's
+    /// Deep-scan knobs): recording floor, flush cadence, and the retention
+    /// windows. Human units, like the rest of the file; missing keys keep the
+    /// built-in defaults.</summary>
     private sealed class PersistenceSection
     {
         public double? ProcessMinuteWriteFloorMB { get; init; }
+
+        public double? FileWriteFloorMB { get; init; }
+
+        public int? FileRollupTopFilesPerProcess { get; init; }
 
         public double? RollupFlushMinutes { get; init; }
 
@@ -454,5 +483,7 @@ internal static class ConfigDocument
         public int? SmartHourlyRetentionDays { get; init; }
 
         public int? SelfFootprintRetentionDays { get; init; }
+
+        public int? FileMinuteRetentionDays { get; init; }
     }
 }

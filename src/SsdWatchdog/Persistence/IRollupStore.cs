@@ -8,6 +8,43 @@ namespace SsdWatchdog.Persistence;
 /// <param name="WriteBytes">Bytes written in that minute (already floor-filtered by the recorder).</param>
 public readonly record struct ProcessMinuteRollup(long MinuteUtc, string ProcessName, long WriteBytes);
 
+/// <summary>
+/// One process's writes to one file in one UTC minute - a Deep-scan
+/// (ticket #23) file-level rollup row: the spec's aggregation output is
+/// minute bucket, process name, file path, write bytes. Drive attribution is
+/// DERIVED from the path's root, never stored (spec: Schema and persistence).
+/// </summary>
+/// <param name="MinuteUtc">Epoch minutes since the Unix epoch, UTC (the row's time bucket; same key space as <see cref="ProcessMinuteRollup.MinuteUtc"/>).</param>
+/// <param name="ProcessName">Process instance name, lowercased (same convention as <see cref="ProcessMinuteRollup.ProcessName"/>).</param>
+/// <param name="FilePath">The file's path in drive-letter shape, as first seen. The collector normalises the provider's \Device\... paths before the seam (ticket #24); this tier never sees them.</param>
+/// <param name="WriteBytes">Bytes written to that file in that minute (already floor-filtered and top-N capped by the aggregator).</param>
+public readonly record struct FileMinuteRollup(long MinuteUtc, string ProcessName, string FilePath, long WriteBytes)
+{
+    /// <summary>
+    /// The drive letter derived from the path's root ("C:"), or null when the
+    /// path has no drive-letter root (UNC paths, rootless paths, and the
+    /// pre-normalisation \Device\... shape). Drive attribution degrades to
+    /// unknown, never to a wrong drive; the row itself is always recorded.
+    /// </summary>
+    public string? Drive => DriveFromPathRoot(FilePath);
+
+    /// <summary>
+    /// Pure derivation of the drive letter from a path's root: "C:\a\b" and
+    /// "c:\a" both yield "C:" (canonical upper case - the same key space as
+    /// <see cref="DriveDayRollup.Drive"/>); "\\\\server\share\x", "x.txt", and
+    /// "\Device\HarddiskVolume4\x" yield null (no drive-letter root).
+    /// </summary>
+    public static string? DriveFromPathRoot(string path)
+    {
+        if (path.Length >= 2 && path[1] == ':' && char.IsLetter(path[0]))
+        {
+            return string.Concat(char.ToUpperInvariant(path[0]), ':');
+        }
+
+        return null;
+    }
+}
+
 /// <summary>One drive's writes on one UTC day - a rollup row.</summary>
 /// <param name="DayUtc">Epoch days since the Unix epoch, UTC (the row's time bucket).</param>
 /// <param name="Drive">Drive instance name as reported by the counter (e.g. "C:").</param>
@@ -77,8 +114,9 @@ public sealed record SmartHourlySample(
 }
 
 /// <summary>
-/// The persistence boundary (ticket #6): append-only rollups, the SMART
-/// ingestion seam, and retention. Incidents are NOT part of this interface -
+/// The persistence boundary (ticket #6; extended by ticket #23's Deep-scan
+/// file-level rows): append-only rollups, the SMART ingestion seam, and
+/// retention. Incidents are NOT part of this interface -
 /// the engine owns their lifecycle through <see cref="Detection.IIncidentStore"/>
 /// (ticket #7), and the SQLite adapter implements that interface too (single
 /// incident writer). The adapter is a thin implementation with NO dedicated
@@ -114,6 +152,23 @@ public interface IRollupStore
     /// to zero: the same seeding precedent as <see cref="GetDriveDayTotals"/>.
     /// </summary>
     IReadOnlyList<ProcessMinuteRollup> GetProcessMinutes(long sinceMinuteUtc);
+
+    /// <summary>
+    /// Commits one batch of file-level (Deep-scan, ticket #23) rollup rows in
+    /// a single transaction - the aggregator's flush cycle. Append-only
+    /// INSERTs (the minute bucket closes once; the open minute is never
+    /// re-emitted). The list may be empty.
+    /// </summary>
+    void CommitFileRollups(IReadOnlyList<FileMinuteRollup> fileRows);
+
+    /// <summary>
+    /// Stored file-level rows at or after the given minute bucket (empty when
+    /// nothing is stored). Read by the attribution window (ticket #25): the
+    /// engine's top-files/top-drives figures over the rolling 24 h window,
+    /// seeded from persisted rows on restart - the same seeding precedent as
+    /// <see cref="GetProcessMinutes"/>.
+    /// </summary>
+    IReadOnlyList<FileMinuteRollup> GetFileMinutes(long sinceMinuteUtc);
 
     /// <summary>Stored self-footprint total for one local day (null when not stored).</summary>
     long? GetSelfFootprintDay(long dayStartUtcEpochSeconds);
