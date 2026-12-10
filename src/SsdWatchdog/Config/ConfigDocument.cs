@@ -69,7 +69,7 @@ internal static class ConfigDocument
     /// The first-run file: the built-in defaults made explicit, indented, with
     /// the version marker - what an admin sees and edits.
     /// </summary>
-    public static string SerializeDefaults(ViewMode viewMode = ViewMode.Simple)
+    public static string SerializeDefaults(ViewMode viewMode = ViewMode.Simple, bool deepScanEnabled = false)
     {
         var detection = DetectionConfig.Defaults;
         var monitoring = MonitoringConfig.Defaults;
@@ -117,6 +117,10 @@ internal static class ConfigDocument
             View = new ViewSection
             {
                 Mode = ViewConfig.ToFileString(viewMode),
+            },
+            DeepScan = new DeepScanSection
+            {
+                Enabled = deepScanEnabled,
             },
         };
 
@@ -319,8 +323,16 @@ internal static class ConfigDocument
                 "persistence.fileMinuteRetentionDays"),
         };
 
-        return new AppConfig(detectionConfig, monitoringConfig, persistenceConfig, MapView(document.View));
+        return new AppConfig(detectionConfig, monitoringConfig, persistenceConfig, MapView(document.View), MapDeepScan(document.DeepScan));
     }
+
+    /// <summary>
+    /// The deep-scan section (ticket #24): additive like every other section -
+    /// a missing section or key keeps the default (off; Deep scan is opt-in).
+    /// A bool knob needs no range fallback: the value is the value.
+    /// </summary>
+    private static DeepScanConfig MapDeepScan(DeepScanSection? section) =>
+        new(section?.Enabled ?? DeepScanConfig.Defaults.Enabled);
 
     /// <summary>
     /// The view section (ticket #8): additive like every other section -
@@ -409,12 +421,20 @@ internal static class ConfigDocument
         public List<AllowlistEntryDto>? Allowlist { get; init; }
 
         public ViewSection? View { get; init; }
+
+        public DeepScanSection? DeepScan { get; init; }
     }
 
     /// <summary>The view-mode knob (ticket #8): which tier the window reopens in.</summary>
     private sealed class ViewSection
     {
         public string? Mode { get; init; }
+    }
+
+    /// <summary>The deep-scan knob (ticket #24): the opt-in enable state.</summary>
+    private sealed class DeepScanSection
+    {
+        public bool? Enabled { get; init; }
     }
 
     private sealed class DetectionSection
