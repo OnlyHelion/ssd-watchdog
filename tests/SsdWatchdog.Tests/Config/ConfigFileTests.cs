@@ -246,6 +246,11 @@ public class ConfigFileTests : IDisposable
         Assert.Contains("\"driveDayRetentionDays\": 730", json);
         Assert.Contains("\"smartHourlyRetentionDays\": 365", json);
 
+        // Ticket #23's Deep-scan knobs are explicit too.
+        Assert.Contains("\"fileWriteFloorMB\": 1", json);
+        Assert.Contains("\"fileRollupTopFilesPerProcess\": 200", json);
+        Assert.Contains("\"fileMinuteRetentionDays\": 14", json);
+
         var config = ConfigFile.Load(ConfigPath);
         Assert.Equal(1_000_000, config.Persistence.ProcessMinuteWriteFloorBytes);
         Assert.Equal(TimeSpan.FromMinutes(10), config.Persistence.RollupFlushInterval);
@@ -254,6 +259,9 @@ public class ConfigFileTests : IDisposable
         Assert.Equal(730, config.Persistence.DriveDayRetentionDays);
         Assert.Equal(365, config.Persistence.SmartHourlyRetentionDays);
         Assert.Equal(730, config.Persistence.SelfFootprintRetentionDays);
+        Assert.Equal(1_000_000, config.Persistence.FileWriteFloorBytes);
+        Assert.Equal(200, config.Persistence.FileRollupTopFilesPerProcess);
+        Assert.Equal(14, config.Persistence.FileMinuteRetentionDays);
     }
 
     [Fact]
@@ -264,7 +272,10 @@ public class ConfigFileTests : IDisposable
           "persistence": {
             "processMinuteWriteFloorMB": 2.5,
             "rollupFlushMinutes": 5,
-            "driveDayRetentionDays": 30
+            "driveDayRetentionDays": 30,
+            "fileWriteFloorMB": 2,
+            "fileRollupTopFilesPerProcess": 50,
+            "fileMinuteRetentionDays": 7
           }
         }
         """);
@@ -274,6 +285,9 @@ public class ConfigFileTests : IDisposable
         Assert.Equal(2_500_000, config.Persistence.ProcessMinuteWriteFloorBytes);
         Assert.Equal(TimeSpan.FromMinutes(5), config.Persistence.RollupFlushInterval);
         Assert.Equal(30, config.Persistence.DriveDayRetentionDays);
+        Assert.Equal(2_000_000, config.Persistence.FileWriteFloorBytes);
+        Assert.Equal(50, config.Persistence.FileRollupTopFilesPerProcess);
+        Assert.Equal(7, config.Persistence.FileMinuteRetentionDays);
 
         // Missing keys keep the built-in defaults.
         Assert.Equal(TimeSpan.FromHours(1), config.Persistence.RetentionCheckInterval);
@@ -286,7 +300,7 @@ public class ConfigFileTests : IDisposable
     {
         WriteConfig("""
         {
-          "persistence": { "processMinuteWriteFloorMB": 0, "rollupFlushMinutes": -1, "driveDayRetentionDays": 0 }
+          "persistence": { "processMinuteWriteFloorMB": 0, "rollupFlushMinutes": -1, "driveDayRetentionDays": 0, "fileWriteFloorMB": 0, "fileRollupTopFilesPerProcess": -5, "fileMinuteRetentionDays": 0 }
         }
         """);
 
@@ -296,6 +310,9 @@ public class ConfigFileTests : IDisposable
         Assert.Equal(1_000_000, config.Persistence.ProcessMinuteWriteFloorBytes);
         Assert.Equal(TimeSpan.FromMinutes(10), config.Persistence.RollupFlushInterval);
         Assert.Equal(730, config.Persistence.DriveDayRetentionDays);
+        Assert.Equal(1_000_000, config.Persistence.FileWriteFloorBytes);
+        Assert.Equal(200, config.Persistence.FileRollupTopFilesPerProcess);
+        Assert.Equal(14, config.Persistence.FileMinuteRetentionDays);
     }
 
     // ---------- view section (ticket #8: the Simple/Advanced choice survives restarts) ----------
