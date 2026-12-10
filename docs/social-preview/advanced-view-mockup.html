@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>SSD Watchdog - Advanced view (social preview mockup)</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1280px; height: 640px; overflow: hidden; }
+  body {
+    background: #0D1117;
+    font-family: "Segoe UI", "Segoe UI Variable", sans-serif;
+    color: #E6EDF3;
+    display: flex; flex-direction: column;
+    padding: 26px 28px 18px 28px;
+    gap: 15px;
+  }
+
+  /* ---------- header ---------- */
+  .header { display: flex; align-items: flex-start; justify-content: space-between; }
+  .brandrow { display: flex; align-items: center; gap: 10px; }
+  .dots { display: flex; gap: 5px; padding-top: 4px; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; }
+  .dot.g { background: #3FB950; } .dot.a { background: #D29922; } .dot.r { background: #F85149; }
+  .brand { font-size: 21px; font-weight: 600; letter-spacing: 0.2px; }
+  .tagline { font-size: 12.5px; color: #9BA7B4; margin-top: 3px; }
+  .ghost-btn {
+    border: 1px solid #444C56; border-radius: 6px;
+    padding: 7px 16px; font-size: 13px; color: #ADBAC7;
+    background: transparent; margin-top: 4px;
+  }
+
+  /* ---------- WRITING NOW live strip ---------- */
+  .live {
+    display: flex; align-items: center; gap: 14px;
+    background: rgba(63, 185, 80, 0.10);
+    border: 1px solid rgba(63, 185, 80, 0.38);
+    border-radius: 8px; padding: 9px 14px;
+  }
+  .live .label { color: #56D364; font-weight: 700; font-size: 11px; letter-spacing: 1.4px; }
+  .live .writers { font-size: 13px; }
+  .live .writers b { font-weight: 600; }
+  .live .rate { color: #9BA7B4; }
+  .live .sep { color: #9BA7B4; margin: 0 8px; }
+
+  /* ---------- drive cards ---------- */
+  .cards { display: flex; gap: 14px; flex: 1.25; }
+  .card {
+    flex: 1; background: #161B22;
+    border: 1px solid #30363D; border-radius: 8px;
+    padding: 14px 16px; display: flex; flex-direction: column; gap: 6px;
+  }
+  .card.amber { border-color: rgba(210, 153, 34, 0.40); }
+  .card .top { display: flex; align-items: center; justify-content: space-between; }
+  .driveinfo { display: flex; align-items: center; }
+  .drive { font-size: 16px; font-weight: 700; }
+  .iface {
+    font-size: 10.5px; color: #8B949E; border: 1px solid #444C56;
+    border-radius: 4px; padding: 1px 6px; margin-left: 8px; letter-spacing: 0.5px;
+  }
+  .chip {
+    font-size: 11px; border-radius: 999px; padding: 3px 10px; font-weight: 600;
+  }
+  .chip.healthy { background: rgba(63, 185, 80, 0.14); color: #56D364; }
+  .chip.idle { background: rgba(210, 153, 34, 0.20); color: #E3B341; }
+  .model { font-size: 12.5px; color: #9BA7B4; }
+  .rate { font-size: 19px; font-weight: 700; }
+  .rate .unit { font-size: 12px; font-weight: 400; color: #9BA7B4; margin-left: 3px; }
+  .rate.amber { color: #E3B341; }
+  .wear { font-size: 12px; color: #9BA7B4; }
+  .wear b { color: #56D364; font-weight: 600; }
+  .wear b.amber { color: #E3B341; }
+  .written { font-size: 12px; color: #9BA7B4; }
+  .written b { color: #E6EDF3; font-weight: 600; }
+  .facts { font-size: 11.5px; color: #8B949E; }
+  .sparkline { margin-top: auto; }
+
+  /* ---------- bottom panels ---------- */
+  .panels { display: flex; gap: 14px; flex: 0.85; }
+  .panel {
+    background: #161B22; border: 1px solid #30363D; border-radius: 8px;
+    padding: 13px 16px; display: flex; flex-direction: column; gap: 7px;
+  }
+  .panel.writers { flex: 1.5; }
+  .panel.footprint { flex: 1; }
+  .panel h2 { font-size: 12.5px; font-weight: 600; color: #ADBAC7; }
+  .wrow { display: flex; align-items: center; gap: 10px; font-size: 12.5px; }
+  .wname { font-weight: 600; min-width: 150px; }
+  .wmeta { color: #9BA7B4; margin-left: auto; font-size: 12px; }
+  .chip.anom { background: rgba(210, 153, 34, 0.16); color: #E3B341; }
+  .chip.allow { background: rgba(139, 148, 158, 0.16); color: #ADBAC7; }
+  .chip.self { background: rgba(188, 140, 255, 0.16); color: #D2A8FF; }
+  .chip.ctx { background: rgba(45, 212, 191, 0.14); color: #56D4C4; }
+  .fp-big { font-size: 26px; font-weight: 700; color: #D2A8FF; }
+  .fp-big .unit { font-size: 13px; font-weight: 400; color: #9BA7B4; margin-left: 4px; }
+  .fp-note { font-size: 11.5px; color: #9BA7B4; }
+
+  /* ---------- footer ---------- */
+  .footer { text-align: center; font-size: 11px; color: #8B949E; }
+</style>
+</head>
+<body>
+
+  <div class="header">
+    <div>
+      <div class="brandrow">
+        <div class="dots"><div class="dot g"></div><div class="dot a"></div><div class="dot r"></div></div>
+        <div class="brand">SSD Watchdog</div>
+      </div>
+      <div class="tagline">keeps an eye on what writes to your drives</div>
+    </div>
+    <div class="ghost-btn">Simple view</div>
+  </div>
+
+  <div class="live">
+    <span class="label">WRITING NOW</span>
+    <span class="writers">
+      <b>CloudSync.exe</b> <span class="rate">0.8 MB/s</span><span class="sep">&middot;</span><b>GameUpdater.exe</b> <span class="rate">0.3 MB/s</span>
+    </span>
+  </div>
+
+  <div class="cards">
+    <div class="card">
+      <div class="top">
+        <div class="driveinfo"><span class="drive">C:</span><span class="iface">NVMe</span></div>
+        <span class="chip healthy">Healthy</span>
+      </div>
+      <div class="model">Aurora X1 NVMe 1TB</div>
+      <div class="rate">0.2<span class="unit">MB/s now</span></div>
+      <div class="wear"><b>4%</b> of rated endurance used</div>
+      <div class="written"><b>312 GB</b> written total</div>
+      <div class="facts">Quiet most of the day</div>
+      <svg class="sparkline" width="120" height="24" viewBox="0 0 120 24">
+        <polyline points="0,18 15,16 30,17 45,12 60,14 75,9 90,11 105,7 120,8" fill="none" stroke="#3FB950" stroke-width="1.6"/>
+      </svg>
+    </div>
+    <div class="card">
+      <div class="top">
+        <div class="driveinfo"><span class="drive">D:</span><span class="iface">SATA</span></div>
+        <span class="chip healthy">Healthy</span>
+      </div>
+      <div class="model">Zephyr 500GB SATA</div>
+      <div class="rate">0.0<span class="unit">MB/s now</span></div>
+      <div class="wear"><b>12%</b> of rated endurance used</div>
+      <div class="written"><b>86 GB</b> written total</div>
+      <div class="facts">No writers recorded today</div>
+      <svg class="sparkline" width="120" height="24" viewBox="0 0 120 24">
+        <polyline points="0,20 15,19 30,20 45,18 60,19 75,16 90,17 105,15 120,16" fill="none" stroke="#3FB950" stroke-width="1.6"/>
+      </svg>
+    </div>
+    <div class="card amber">
+      <div class="top">
+        <div class="driveinfo"><span class="drive">E:</span><span class="iface">SATA</span></div>
+        <span class="chip idle">writing while idle</span>
+      </div>
+      <div class="model">Ironvault 2TB HDD</div>
+      <div class="rate amber">1.6<span class="unit">MB/s now</span></div>
+      <div class="wear"><b class="amber">31%</b> of rated endurance used</div>
+      <div class="written"><b>1.9 TB</b> written total</div>
+      <div class="facts">Top writer: CloudSync.exe</div>
+      <svg class="sparkline" width="120" height="24" viewBox="0 0 120 24">
+        <polyline points="0,21 15,20 30,19 45,17 60,12 75,14 90,8 105,10 120,5" fill="none" stroke="#D29922" stroke-width="1.6"/>
+      </svg>
+    </div>
+  </div>
+
+  <div class="panels">
+    <div class="panel writers">
+      <h2>Top writers today &middot; Runaway writers watch</h2>
+      <div class="wrow">
+        <span class="wname">CloudSync.exe</span>
+        <span class="chip anom">Anomaly</span>
+        <span class="wmeta">2.4 GB/day &middot; avg 0.8 MB/s</span>
+      </div>
+      <div class="wrow">
+        <span class="wname">GameUpdater.exe</span>
+        <span class="chip allow">Allowlisted</span>
+        <span class="wmeta">0.9 GB/day &middot; avg 0.3 MB/s</span>
+      </div>
+      <div class="wrow">
+        <span class="wname">PhotoIndexer.exe</span>
+        <span class="chip ctx">Context</span>
+        <span class="wmeta">0.3 GB/day &middot; avg 0.1 MB/s</span>
+      </div>
+      <div class="wrow">
+        <span class="wname">ssd-watchdog.exe</span>
+        <span class="chip self">Self-footprint</span>
+        <span class="wmeta">0.04 GB/day &middot; avg 0.0 MB/s</span>
+      </div>
+    </div>
+    <div class="panel footprint">
+      <h2>Self-footprint</h2>
+      <div class="fp-big">38<span class="unit">MB today</span></div>
+      <div class="fp-note">Measured with the same counters SSD Watchdog watches.</div>
+      <svg class="sparkline" width="140" height="26" viewBox="0 0 140 26">
+        <polyline points="0,22 20,20 40,21 60,17 80,18 100,13 120,15 140,10" fill="none" stroke="#BC8CFF" stroke-width="1.6"/>
+      </svg>
+    </div>
+  </div>
+
+  <div class="footer">Free &amp; open source (MIT) &middot; zero telemetry &middot; github.com/OnlyHelion/ssd-watchdog</div>
+
+</body>
+</html>
