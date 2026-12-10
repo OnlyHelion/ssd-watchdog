@@ -199,6 +199,27 @@ public sealed class SqliteStore : IRollupStore, IIncidentStore, IDisposable
         }
     }
 
+    public IReadOnlyList<ProcessMinuteRollup> GetProcessMinutes(long sinceMinuteUtc)
+    {
+        lock (_gate)
+        {
+            using var command = _connection.CreateCommand();
+            command.CommandText =
+                "SELECT minute_utc, process_name, write_bytes FROM process_minutes " +
+                "WHERE minute_utc >= $since ORDER BY minute_utc";
+            command.Parameters.AddWithValue("$since", sinceMinuteUtc);
+
+            var rows = new List<ProcessMinuteRollup>();
+            using var reader = command.ExecuteReader();
+            while (reader.Read())
+            {
+                rows.Add(new ProcessMinuteRollup(reader.GetInt64(0), reader.GetString(1), reader.GetInt64(2)));
+            }
+
+            return rows;
+        }
+    }
+
     public long? GetSelfFootprintDay(long dayStartUtcEpochSeconds)
     {
         lock (_gate)

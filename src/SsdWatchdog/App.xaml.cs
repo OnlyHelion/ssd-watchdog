@@ -234,6 +234,26 @@ public partial class App : Application
         {
             _rollupRecorder = new RollupRecorder(persistenceConfig, _sqliteStore);
             _selfFootprintMeter = new SelfFootprintMeter(persistenceConfig, _sqliteStore);
+
+            // Seed the engine's rolling 24 h budget window from the persisted
+            // process-minute rollups so a mid-day restart continues the day's
+            // figures (leaderboard + daily budget) instead of resetting them to
+            // zero. Best-effort: a failing store degrades to a fresh window and
+            // never breaks detection.
+            try
+            {
+                var sinceMinuteUtc = DateTimeOffset.UtcNow.AddHours(-24).ToUnixTimeSeconds() / 60;
+                engine.SeedBudgetChunks(
+                    _sqliteStore.GetProcessMinutes(sinceMinuteUtc)
+                        .Select(r => (r.ProcessName,
+                                     DateTimeOffset.FromUnixTimeSeconds(r.MinuteUtc * 60),
+                                     (double)r.WriteBytes))
+                        .ToList());
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"[ssd-watchdog] budget-window seed failed, starting fresh: {ex.Message}");
+            }
         }
 
         _monitorLoop = new MonitorLoop(

@@ -26,6 +26,9 @@ internal sealed class FakeRollupStore : IRollupStore
     /// <summary>Seeded per-day drive totals returned by GetDriveDayTotals (simulates a previous run's flushed rows).</summary>
     public Dictionary<long, Dictionary<string, long>> DriveDaySeed { get; } = [];
 
+    /// <summary>Seeded process-minute rows returned by GetProcessMinutes (simulates a previous run's flushed rows).</summary>
+    public List<ProcessMinuteRollup> ProcessMinutesSeed { get; } = [];
+
     /// <summary>Seeded self-footprint total returned by GetSelfFootprintDay (null = nothing stored).</summary>
     public long? SelfFootprintSeed { get; set; }
 
@@ -42,6 +45,9 @@ internal sealed class FakeRollupStore : IRollupStore
 
     public IReadOnlyDictionary<string, long> GetDriveDayTotals(long dayUtc) =>
         DriveDaySeed.TryGetValue(dayUtc, out var totals) ? totals : new Dictionary<string, long>();
+
+    public IReadOnlyList<ProcessMinuteRollup> GetProcessMinutes(long sinceMinuteUtc) =>
+        ProcessMinutesSeed.Where(r => r.MinuteUtc >= sinceMinuteUtc).ToList();
 
     public long? GetSelfFootprintDay(long dayStartUtcEpochSeconds) => SelfFootprintSeed;
 
