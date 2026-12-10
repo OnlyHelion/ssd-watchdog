@@ -1,4 +1,6 @@
+using System.ComponentModel;
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Media;
 using SsdWatchdog.Detection;
@@ -332,6 +334,77 @@ public sealed class AdvancedViewData
             RingDashCircumference, // one full circumference guarantees a single dash
         };
 
+    // ---------- in-place refresh (hand-check round 2, ticket #8) ----------
+
+    /// <summary>
+    /// Refreshes the dashboard's PERSISTENT drive-card list in place: when the
+    /// fresh cards carry the same drive sequence (count and order - both sides
+    /// sort drives the same way), every value is copied onto the existing view
+    /// models (their property setters raise <see cref="INotifyPropertyChanged"/>,
+    /// so the bound figures update without touching the containers). The card
+    /// containers must survive the tick: the hover-triggered name marquee
+    /// lives inside them (round 2), and an ItemsSource rebuild every tick
+    /// would destroy the hovered card out from under the mouse.
+    /// </summary>
+    /// <returns>
+    /// true when the list was refreshed in place; false when the drive set (or
+    /// its order) changed - the caller then replaces the whole list (the
+    /// containers rebuild, which is fine when a drive itself came or went).
+    /// </returns>
+    public static bool RefreshDriveCards(
+        IList<DriveCardViewModel> existing,
+        IReadOnlyList<DriveCardViewModel> fresh)
+    {
+        if (existing.Count != fresh.Count)
+        {
+            return false;
+        }
+
+        for (int i = 0; i < fresh.Count; i++)
+        {
+            if (!string.Equals(existing[i].Drive, fresh[i].Drive, StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+        }
+
+        for (int i = 0; i < fresh.Count; i++)
+        {
+            CopyDriveCard(existing[i], fresh[i]);
+        }
+
+        return true;
+    }
+
+    /// <summary>Copies every presented value of one freshly built drive card onto an existing one.</summary>
+    private static void CopyDriveCard(DriveCardViewModel target, DriveCardViewModel source)
+    {
+        target.Drive = source.Drive;
+        target.ModelName = source.ModelName;
+        target.InterfaceTag = source.InterfaceTag;
+        target.HasRing = source.HasRing;
+        target.WearPercentText = source.WearPercentText;
+        target.RingClass = source.RingClass;
+        target.RingDash = source.RingDash;
+        target.TbwSubLabel = source.TbwSubLabel;
+        target.RingAutomationName = source.RingAutomationName;
+        target.HasWrittenTotal = source.HasWrittenTotal;
+        target.WrittenTotalText = source.WrittenTotalText;
+        target.WrittenTotalSubLabel = source.WrittenTotalSubLabel;
+        target.FactsLine = source.FactsLine;
+        target.NoteText = source.NoteText;
+        target.HasTrend = source.HasTrend;
+        target.Trend = source.Trend;
+        target.TrendText = source.TrendText;
+        target.HasSparkline = source.HasSparkline;
+        target.SparklinePoints = source.SparklinePoints;
+        target.SparklineEmptyNote = source.SparklineEmptyNote;
+        target.HasTodayRate = source.HasTodayRate;
+        target.TodayRateValue = source.TodayRateValue;
+        target.TodayRateUnit = source.TodayRateUnit;
+        target.AutomationName = source.AutomationName;
+    }
+
     // ---------- named devices (code-review finding 7) ----------
 
     private static IReadOnlyList<NamedDeviceCardViewModel> BuildNamedDevices(UiSnapshot snapshot) =>
@@ -396,6 +469,54 @@ public sealed class AdvancedViewData
                 ? $"{card.DeviceName} - {card.WrittenTotalText} written total"
                 : $"{card.DeviceName} - {card.NoteText ?? "no wear data"}";
         return card;
+    }
+
+    /// <summary>
+    /// The named-devices list's in-place refresh - same contract and same
+    /// reason as <see cref="RefreshDriveCards"/> (the section's cards carry
+    /// the same hover marquee; the containers must survive the tick). Keyed
+    /// by the device name instead of the drive letter.
+    /// </summary>
+    public static bool RefreshNamedDeviceCards(
+        IList<NamedDeviceCardViewModel> existing,
+        IReadOnlyList<NamedDeviceCardViewModel> fresh)
+    {
+        if (existing.Count != fresh.Count)
+        {
+            return false;
+        }
+
+        for (int i = 0; i < fresh.Count; i++)
+        {
+            if (!string.Equals(existing[i].DeviceName, fresh[i].DeviceName, StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+        }
+
+        for (int i = 0; i < fresh.Count; i++)
+        {
+            NamedDeviceCardViewModel target = existing[i];
+            NamedDeviceCardViewModel source = fresh[i];
+
+            target.DeviceName = source.DeviceName;
+            target.ModelName = source.ModelName;
+            target.InterfaceTag = source.InterfaceTag;
+            target.HasRing = source.HasRing;
+            target.WearPercentText = source.WearPercentText;
+            target.RingClass = source.RingClass;
+            target.RingDash = source.RingDash;
+            target.TbwSubLabel = source.TbwSubLabel;
+            target.RingAutomationName = source.RingAutomationName;
+            target.HasWrittenTotal = source.HasWrittenTotal;
+            target.WrittenTotalText = source.WrittenTotalText;
+            target.WrittenTotalSubLabel = source.WrittenTotalSubLabel;
+            target.FactsLine = source.FactsLine;
+            target.NoteText = source.NoteText;
+            target.AutomationName = source.AutomationName;
+        }
+
+        return true;
     }
 
     // ---------- top-writers leaderboard ----------
@@ -570,70 +691,89 @@ public sealed class LiveWriterViewModel
 /// total), the facts line, and the TB/day trend + sparkline. All figures
 /// come from the copy seam; the ring's dash geometry is precomputed here
 /// (WPF StrokeDashArray units - see <see cref="AdvancedViewData"/> remarks).
+///
+/// The view model notifies property changes (hand-check round 2): the
+/// dashboard keeps ONE set of card containers across ticks and refreshes them
+/// in place (<see cref="AdvancedViewData.RefreshDriveCards"/>), so the hover
+/// marquee inside a card survives the monitor's 10-second rebuild cycle.
 /// </summary>
-public sealed class DriveCardViewModel
+public sealed class DriveCardViewModel : INotifyPropertyChanged
 {
-    public required string Drive { get; set; }
+    public event PropertyChangedEventHandler? PropertyChanged;
 
-    public string ModelName { get; set; } = string.Empty;
+    private bool Set<T>(ref T slot, T value, [CallerMemberName] string? propertyName = null)
+    {
+        if (EqualityComparer<T>.Default.Equals(slot, value))
+        {
+            return false;
+        }
+
+        slot = value;
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
+        return true;
+    }
+
+    public required string Drive { get => field; set => Set(ref field, value); }
+
+    public string ModelName { get => field; set => Set(ref field, value); } = string.Empty;
 
     /// <summary>The interface tag ("NVMe"/"ATA"); null hides the tag.</summary>
-    public string? InterfaceTag { get; set; }
+    public string? InterfaceTag { get => field; set => Set(ref field, value); }
 
     // --- ring path (percentage of rated endurance known) ---
 
-    public bool HasRing { get; set; }
+    public bool HasRing { get => field; set => Set(ref field, value); }
 
-    public string WearPercentText { get; set; } = string.Empty;
+    public string WearPercentText { get => field; set => Set(ref field, value); } = string.Empty;
 
-    public WearRingClass RingClass { get; set; }
+    public WearRingClass RingClass { get => field; set => Set(ref field, value); }
 
     /// <summary>StrokeDashArray: [filled dash-units, full circumference].</summary>
-    public DoubleCollection RingDash { get; set; } = new();
+    public DoubleCollection RingDash { get => field; set => Set(ref field, value); } = new();
 
-    public string? TbwSubLabel { get; set; }
+    public string? TbwSubLabel { get => field; set => Set(ref field, value); }
 
     /// <summary>The ring's automation name (port of the SVG aria-label): the value is always labelled.</summary>
-    public string RingAutomationName { get; set; } = string.Empty;
+    public string RingAutomationName { get => field; set => Set(ref field, value); } = string.Empty;
 
     // --- HDD fallback path (no TBW rating) ---
 
-    public bool HasWrittenTotal { get; set; }
+    public bool HasWrittenTotal { get => field; set => Set(ref field, value); }
 
-    public string WrittenTotalText { get; set; } = string.Empty;
+    public string WrittenTotalText { get => field; set => Set(ref field, value); } = string.Empty;
 
-    public string? WrittenTotalSubLabel { get; set; }
+    public string? WrittenTotalSubLabel { get => field; set => Set(ref field, value); }
 
     // --- shared ---
 
-    public string? FactsLine { get; set; }
+    public string? FactsLine { get => field; set => Set(ref field, value); }
 
-    public string? NoteText { get; set; }
+    public string? NoteText { get => field; set => Set(ref field, value); }
 
-    public bool HasTrend { get; set; }
+    public bool HasTrend { get => field; set => Set(ref field, value); }
 
-    public TrendMark Trend { get; set; }
+    public TrendMark Trend { get => field; set => Set(ref field, value); }
 
-    public string TrendText { get; set; } = string.Empty;
+    public string TrendText { get => field; set => Set(ref field, value); } = string.Empty;
 
-    public bool HasSparkline { get; set; }
+    public bool HasSparkline { get => field; set => Set(ref field, value); }
 
-    public PointCollection SparklinePoints { get; set; } = new();
+    public PointCollection SparklinePoints { get => field; set => Set(ref field, value); } = new();
 
     /// <summary>
     /// The honest empty state shown in place of a sparkline fragment when the
     /// drive lacks two complete days of history; null when a sparkline draws
     /// (or when the whole sparkrow is hidden - no drive-day rows at all).
     /// </summary>
-    public string? SparklineEmptyNote { get; set; }
+    public string? SparklineEmptyNote { get => field; set => Set(ref field, value); }
 
-    public bool HasTodayRate { get; set; }
+    public bool HasTodayRate { get => field; set => Set(ref field, value); }
 
-    public string TodayRateValue { get; set; } = string.Empty;
+    public string TodayRateValue { get => field; set => Set(ref field, value); } = string.Empty;
 
-    public string TodayRateUnit { get; set; } = string.Empty;
+    public string TodayRateUnit { get => field; set => Set(ref field, value); } = string.Empty;
 
-    public string AutomationName { get; set; } = string.Empty;
+    public string AutomationName { get => field; set => Set(ref field, value); } = string.Empty;
 
     public override string ToString() => AutomationName;
 }
@@ -642,49 +782,64 @@ public sealed class DriveCardViewModel
 /// One named-device card (code-review finding 7): a device with NO drive-letter
 /// mapping (recovery-only disk, unresolved letter) - the drive card's wear path
 /// under the device's own name, minus trend/sparkline (no drive-day rows exist
-/// for it: an honest omission).
+/// for it: an honest omission). Same in-place refresh contract as
+/// <see cref="DriveCardViewModel"/> (hand-check round 2).
 /// </summary>
-public sealed class NamedDeviceCardViewModel
+public sealed class NamedDeviceCardViewModel : INotifyPropertyChanged
 {
-    /// <summary>The smartctl device name (e.g. "/dev/sde" or "\\.\PHYSICALDRIVE4").</summary>
-    public required string DeviceName { get; set; }
+    public event PropertyChangedEventHandler? PropertyChanged;
 
-    public string ModelName { get; set; } = string.Empty;
+    private bool Set<T>(ref T slot, T value, [CallerMemberName] string? propertyName = null)
+    {
+        if (EqualityComparer<T>.Default.Equals(slot, value))
+        {
+            return false;
+        }
+
+        slot = value;
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
+        return true;
+    }
+
+    /// <summary>The smartctl device name (e.g. "/dev/sde" or "\\.\PHYSICALDRIVE4").</summary>
+    public required string DeviceName { get => field; set => Set(ref field, value); }
+
+    public string ModelName { get => field; set => Set(ref field, value); } = string.Empty;
 
     /// <summary>The interface tag ("NVMe"/"ATA"); null hides the tag.</summary>
-    public string? InterfaceTag { get; set; }
+    public string? InterfaceTag { get => field; set => Set(ref field, value); }
 
     // --- ring path (percentage of rated endurance known) ---
 
-    public bool HasRing { get; set; }
+    public bool HasRing { get => field; set => Set(ref field, value); }
 
-    public string WearPercentText { get; set; } = string.Empty;
+    public string WearPercentText { get => field; set => Set(ref field, value); } = string.Empty;
 
-    public WearRingClass RingClass { get; set; }
+    public WearRingClass RingClass { get => field; set => Set(ref field, value); }
 
     /// <summary>StrokeDashArray: [filled dash-units, full circumference].</summary>
-    public DoubleCollection RingDash { get; set; } = new();
+    public DoubleCollection RingDash { get => field; set => Set(ref field, value); } = new();
 
-    public string? TbwSubLabel { get; set; }
+    public string? TbwSubLabel { get => field; set => Set(ref field, value); }
 
     /// <summary>The ring's automation name: the value is always labelled.</summary>
-    public string RingAutomationName { get; set; } = string.Empty;
+    public string RingAutomationName { get => field; set => Set(ref field, value); } = string.Empty;
 
     // --- HDD fallback path (no TBW rating) ---
 
-    public bool HasWrittenTotal { get; set; }
+    public bool HasWrittenTotal { get => field; set => Set(ref field, value); }
 
-    public string WrittenTotalText { get; set; } = string.Empty;
+    public string WrittenTotalText { get => field; set => Set(ref field, value); } = string.Empty;
 
-    public string? WrittenTotalSubLabel { get; set; }
+    public string? WrittenTotalSubLabel { get => field; set => Set(ref field, value); }
 
     // --- shared ---
 
-    public string? FactsLine { get; set; }
+    public string? FactsLine { get => field; set => Set(ref field, value); }
 
-    public string? NoteText { get; set; }
+    public string? NoteText { get => field; set => Set(ref field, value); }
 
-    public string AutomationName { get; set; } = string.Empty;
+    public string AutomationName { get => field; set => Set(ref field, value); } = string.Empty;
 
     public override string ToString() => AutomationName;
 }
