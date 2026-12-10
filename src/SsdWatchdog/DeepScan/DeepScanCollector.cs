@@ -104,10 +104,11 @@ public sealed class DeepScanCollector
     }
 
     /// <summary>
-    /// Runs the collector until it exits (shutdown, app-gone grace expiry, or a
-    /// fatal start failure). Blocks the calling thread's task; the App's
-    /// collector-mode branch runs this off the UI thread and shuts the app down
-    /// when it returns. Never throws (a fatal start degrades to a clean exit).
+    /// Runs the collector until it exits (shutdown, app-gone grace expiry,
+    /// the first-client window expiring, or a fatal start failure). Blocks the
+    /// calling thread's task; the App's collector-mode branch runs this off the
+    /// UI thread and shuts the app down when it returns. Never throws (a fatal
+    /// start degrades to a clean exit).
     /// </summary>
     public async Task RunAsync()
     {
@@ -421,7 +422,7 @@ public sealed class DeepScanCollector
         _ => Convert.ToUInt64(value, System.Globalization.CultureInfo.InvariantCulture),
     };
 
-    // ---------- accept loop (client lifecycle + grace) ----------
+    // ---------- accept loop (client lifecycle + the wait windows) ----------
 
     private async Task AcceptLoopAsync()
     {
