@@ -63,7 +63,15 @@ internal static class VolumeMapBuilder
         {
             return string.Empty;
         }
-        return buffer.ToString(0, (int)returned);
+        // Do NOT trust the native return value as the string length. Hardware
+        // (ticket #24) measured QueryDosDeviceW returning 25 for the
+        // 23-character "\Device\HarddiskVolume4": the P/Invoke marshaller
+        // sets the StringBuilder's Length from its own NUL scan (23 here), so
+        // ToString(0, returned) threw ArgumentOutOfRangeException, Build()'s
+        // catch swallowed it, and the map came back EMPTY (the \Device\ paths
+        // then leaked unmapped into the store). buffer.ToString() returns the
+        // reliable marshalled content regardless of the native return value.
+        return buffer.ToString();
     }
 
     // EntryPoint is EXPLICIT on purpose (hardware-verified, ticket #24): the
