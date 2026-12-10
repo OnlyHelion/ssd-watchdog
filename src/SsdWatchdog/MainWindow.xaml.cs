@@ -1,7 +1,10 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Automation;
+using System.Windows.Interop;
+using System.Windows.Shell;
 using SsdWatchdog.Config;
 using SsdWatchdog.Detection;
 using SsdWatchdog.Smart;
@@ -26,6 +29,13 @@ namespace SsdWatchdog;
 /// Closing the window hides it - the watchdog lives in the tray and keeps
 /// watching. Only <see cref="RequestExit"/> (wired to the tray menu's Exit)
 /// really closes the app.
+///
+/// Ticket #36: the window is borderless (WindowStyle=None + WindowChrome) -
+/// the OS title bar is gone and the unified header is the window's bar: a
+/// draggable caption band plus the app's own min/max/close chips. The close
+/// chip carries the OS button's exact hide-to-tray semantics; the minimize
+/// chip minimizes like the OS button did, and the tray stays the only way
+/// back from it (ShowInTaskbar stays false).
 /// </summary>
 public partial class MainWindow : Window
 {
@@ -94,6 +104,13 @@ public partial class MainWindow : Window
         // The dashboard's Deep-scan control (ticket #26): one event up to the
         // App - it owns the enable/disable flows and the state.
         Dashboard.DeepScanToggleRequested += (_, _) => DeepScanToggleRequested?.Invoke(this, EventArgs.Empty);
+
+        // Ticket #36: the bar is app-drawn - wire the window controls, the
+        // caption band's measured height, and the borderless maximize clamp.
+        Loaded += (_, _) => ApplyCaptionBand();
+        StateChanged += (_, _) => UpdateMaximizeRestoreGlyph();
+        SourceInitialized += OnSourceInitialized;
+        UpdateMaximizeRestoreGlyph();
     }
 
     /// <summary>
@@ -571,5 +588,167 @@ public partial class MainWindow : Window
         {
             SmartEnableRequested?.Invoke(new SmartEnableRequest(row.SmartDeviceName, row.SmartTypeHint));
         }
+    }
+
+    // ---------- Ticket #36: the app's own title bar ----------
+
+    /// <summary>
+    /// The WindowChrome caption band IS the unified header: from the window
+    /// top through the header row, including the header's 16 px bottom
+    /// margin (the band ends where the first content row begins). The XAML
+    /// carries a designed estimate; this pass measures the laid-out header
+    /// so the band tracks the anatomy (fonts, margins) instead of
+    /// hardcoding its height.
+    /// </summary>
+    private void ApplyCaptionBand()
+    {
+        if (HeaderView.ActualHeight <= 0)
+        {
+            return; // not laid out yet - the XAML estimate stands
+        }
+
+        if (WindowChrome.GetWindowChrome(this) is not { } chrome)
+        {
+            return; // no chrome attached - nothing to resize
+        }
+
+        Point headerTop = HeaderView.TransformToVisual(this).Transform(new Point(0, 0));
+        double band = headerTop.Y + HeaderView.ActualHeight + 16;
+        if (band > 0 && Math.Abs(band - chrome.CaptionHeight) > 0.5)
+        {
+            chrome.CaptionHeight = band;
+        }
+    }
+
+    /// <summary>
+    /// The minimize chip: the same semantics the OS button carried -
+    /// minimize the window. With ShowInTaskbar false the tray is the only
+    /// way back (the App's ShowMainWindow restores before showing).
+    /// </summary>
+    private void MinimizeButton_Click(object sender, RoutedEventArgs e)
+    {
+        WindowState = WindowState.Minimized;
+    }
+
+    /// <summary>The maximize/restore chip: toggles the window state.</summary>
+    private void MaxRestoreButton_Click(object sender, RoutedEventArgs e)
+    {
+        WindowState = WindowState == WindowState.Maximized
+            ? WindowState.Normal
+            : WindowState.Maximized;
+    }
+
+    /// <summary>
+    /// The close chip carries the OS button's exact semantics (ticket #36):
+    /// Close() through the tray guard - the window hides, the watchdog keeps
+    /// watching; only the tray menu's Exit really closes the app.
+    /// </summary>
+    private void CloseButton_Click(object sender, RoutedEventArgs e) => Close();
+
+    /// <summary>
+    /// Swaps the maximize/restore glyph and the UIA name with the window
+    /// state (the chip is one button with two meanings, the view toggle's
+    /// pattern in the bar).
+    /// </summary>
+    private void UpdateMaximizeRestoreGlyph()
+    {
+        bool maximized = WindowState == WindowState.Maximized;
+        MaximizeGlyph.Visibility = maximized ? Visibility.Collapsed : Visibility.Visible;
+        RestoreGlyph.Visibility = maximized ? Visibility.Visible : Visibility.Collapsed;
+        AutomationProperties.SetName(MaxRestoreButton, maximized ? "Restore" : "Maximize");
+        AutomationProperties.SetHelpText(MaxRestoreButton, maximized
+            ? "Restore the window to its previous size"
+            : "Maximize the window");
+    }
+
+    // ---------- Borderless maximize (ticket #36) ----------
+
+    private const int WM_GETMINMAXINFO = 0x0024;
+    private const int MonitorDefaultToNearest = 2;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct POINT
+    {
+        public int X;
+        public int Y;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct RECT
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MONITORINFO
+    {
+        public int cbSize;
+        public RECT rcMonitor;
+        public RECT rcWork;
+        public int dwFlags;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MINMAXINFO
+    {
+        public POINT ptReserved;
+        public POINT ptMaxSize;
+        public POINT ptMaxPosition;
+        public POINT ptMinTrackSize;
+        public POINT ptMaxTrackSize;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr MonitorFromWindow(IntPtr hwnd, int flags);
+
+    [DllImport("user32.dll")]
+    private static extern bool GetMonitorInfo(IntPtr hMonitor, ref MONITORINFO info);
+
+    /// <summary>
+    /// Attaches the WM_GETMINMAXINFO hook. A standard-chrome window gets its
+    /// maximize rect from the OS (the monitor's work area, so the taskbar
+    /// stays visible); a borderless window must clamp it itself, or a
+    /// maximized window covers the taskbar.
+    /// </summary>
+    private void OnSourceInitialized(object? sender, EventArgs e)
+    {
+        if (PresentationSource.FromVisual(this) is HwndSource source)
+        {
+            source.AddHook(WmGetMinMaxInfo);
+        }
+    }
+
+    private IntPtr WmGetMinMaxInfo(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (msg != WM_GETMINMAXINFO)
+        {
+            return IntPtr.Zero;
+        }
+
+        MINMAXINFO minMax = Marshal.PtrToStructure<MINMAXINFO>(lParam);
+        IntPtr monitor = MonitorFromWindow(hwnd, MonitorDefaultToNearest);
+        if (monitor != IntPtr.Zero)
+        {
+            var info = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
+            if (GetMonitorInfo(monitor, ref info))
+            {
+                minMax.ptMaxPosition = new POINT
+                {
+                    X = info.rcWork.Left - info.rcMonitor.Left,
+                    Y = info.rcWork.Top - info.rcMonitor.Top,
+                };
+                minMax.ptMaxSize = new POINT
+                {
+                    X = info.rcWork.Right - info.rcWork.Left,
+                    Y = info.rcWork.Bottom - info.rcWork.Top,
+                };
+            }
+        }
+
+        Marshal.StructureToPtr(minMax, lParam, true);
+        return IntPtr.Zero; // WPF/DefWindowProc finishes with the clamped rect
     }
 }
