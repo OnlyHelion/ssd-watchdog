@@ -436,6 +436,161 @@ public static class AdvancedViewCopy
                 .Take(AttributionDetailTopCount)
                 .Select(f => $"{f.FilePath} {FormatAttributionBytes(f.WriteBytes)}"));
 
+    // ---------- Deep-scan control + writer drill-down (ticket #26) ----------
+    //
+    // The Advanced view's power-user surface for Deep scan: the enable
+    // control's vocabulary (leaderboard-adjacent placement), the standing
+    // best-effort note + its degraded variant (user stories 12 + 13), and the
+    // per-writer drill-down's strings (user stories 9-11). Glossary rule:
+    // "Deep scan" is the feature name; the avoid-list (ETW mode, full scan,
+    // trace mode) and the internal machinery words (collector, session,
+    // provider, elevation) never appear - the user's words are "admin rights"
+    // / "admin prompt". The glossary-safety test pins this.
+
+    /// <summary>The control's heading (the feature's own name, per the glossary).</summary>
+    public const string DeepScanHeading = "Deep scan";
+
+    /// <summary>
+    /// The off-state disclosure (user stories 2 + 3): what the feature does,
+    /// and what Windows will do on Enable - ONE admin prompt, ONE per-user
+    /// sign-in task - so the user consents with full knowledge. Reversible.
+    /// </summary>
+    public const string DeepScanOffDisclosure =
+        "Shows which files and volumes writes land on. Enabling asks Windows for admin rights once and adds a per-user task that resumes Deep scan at sign-in. You can turn it off any time.";
+
+    /// <summary>On + the attribution source connected: the feature works.</summary>
+    public const string DeepScanOnStatus = "Deep scan is on - attributing writes to files and volumes.";
+
+    /// <summary>
+    /// On but the attribution source is not connected right now (it outlives
+    /// app restarts; the app reconnects): an honest state, never a fake
+    /// "working".
+    /// </summary>
+    public const string DeepScanOnNotRunningStatus =
+        "Deep scan is on, but not attributing right now; the app is reconnecting.";
+
+    /// <summary>The Enable flow's wait state: the admin prompt is the user's
+    /// to answer (the click already happened; nothing is retried).</summary>
+    public const string DeepScanAwaitingPromptStatus =
+        "Waiting - the admin prompt is open. Approve it to turn Deep scan on.";
+
+    /// <summary>The Disable flow's wait state (fast: no prompt, just the stop).</summary>
+    public const string DeepScanTurningOffStatus = "Turning Deep scan off...";
+
+    /// <summary>Defensive fallback: busy with no flow message (the flows always
+    /// set one; this keeps the line honest if one ever does not).</summary>
+    public const string DeepScanBusyFallbackStatus = "Deep scan is changing...";
+
+    /// <summary>
+    /// The cancelled-prompt outcome (user story 4): Deep scan needs elevation
+    /// - said plainly - stays off, and the elevation is NEVER retried
+    /// automatically (the SmartEnableLauncher precedent).
+    /// </summary>
+    public const string DeepScanCancelledStatus =
+        "Deep scan needs admin rights. The prompt was cancelled - it stays off and will not be retried automatically.";
+
+    /// <summary>
+    /// The failed-setup outcome: nothing changed, and the always-on watching
+    /// is unaffected (the rate tier's words: "regular write watching").
+    /// </summary>
+    public const string DeepScanFailedStatus =
+        "Deep scan could not be set up - it stays off. Regular write watching is unaffected.";
+
+    /// <summary>
+    /// The Disable flow's rare edge: Deep scan is off, but the sign-in task
+    /// could not be removed automatically (the collector is already gone AND
+    /// the non-elevated removal is denied). Reported honestly - never a lie
+    /// that everything is clean.
+    /// </summary>
+    public const string DeepScanDisableFailedStatus =
+        "Deep scan is off, but the sign-in task could not be removed automatically - it may remain in Task Scheduler.";
+
+    /// <summary>The control's action labels + their screen-reader names.</summary>
+    public const string DeepScanEnableButtonLabel = "Enable";
+    public const string DeepScanEnableUiaName = "Enable Deep scan";
+    public const string DeepScanDisableButtonLabel = "Disable";
+    public const string DeepScanDisableUiaName = "Turn Deep scan off";
+
+    /// <summary>
+    /// The standing best-effort note (user story 12): wherever file figures
+    /// show, the figures are approximate BY NATURE - a standing sentence,
+    /// amber, not a per-row warning.
+    /// </summary>
+    public const string BestEffortNote = "Best-effort figures - file attribution can miss some writes.";
+
+    /// <summary>
+    /// The DEGRADED variant (user story 13): events are ACTUALLY being lost
+    /// right now (the loss signal drove it) - a distinct state, so the user
+    /// knows when to distrust the detail instead of the app.
+    /// </summary>
+    public const string BestEffortNoteDegraded =
+        "Some writes are not being recorded right now - file figures may be incomplete.";
+
+    /// <summary>The standing note for the current state (loss-signal driven).</summary>
+    public static string BestEffortNoteFor(bool degraded) =>
+        degraded ? BestEffortNoteDegraded : BestEffortNote;
+
+    /// <summary>
+    /// The drill-down's title: the clicked writer's own name (the row's PDH
+    /// instance form, as shown in the leaderboard) - user story 9.
+    /// </summary>
+    public static string DrillDownTitle(string writerName) => $"Where {writerName}'s writes land";
+
+    /// <summary>The drill-down's figure basis: the rolling window's span.</summary>
+    public const string DrillDownWindowNote = "Last 24 hours";
+
+    public const string DrillDownVolumesHeading = "By volume";
+    public const string DrillDownFilesHeading = "By file";
+
+    /// <summary>
+    /// The drill-down's volume line (user story 10): the WHOLE volume list -
+    /// the timeline's top-3 cut is the timeline's (the projection carries the
+    /// full lists for this surface) - in the leaderboard's file units (GB
+    /// above 1 GB, MB below). A null drive renders "unknown" (never a wrong
+    /// drive). Null when there are no volumes.
+    /// </summary>
+    public static string? DrillDownVolumesText(IReadOnlyList<VolumeTotal> volumes) =>
+        volumes.Count == 0
+            ? null
+            : string.Join(", ", volumes
+                .Select(v => $"{v.Drive ?? "unknown"} {FormatAttributionBytes(v.WriteBytes)}"));
+
+    /// <summary>
+    /// How many files the drill-down's list shows before the honest cap note
+    /// (the aggregator's per-process cap is ~200; the panel stays readable -
+    /// and SAYS what it cut, never a silent drop).
+    /// </summary>
+    public const int DrillDownMaxFiles = 10;
+
+    /// <summary>The cap note: the top cut, stated.</summary>
+    public static string DrillDownFilesShownNote(int shown, int total) =>
+        $"Showing the top {shown} of {total} files.";
+
+    /// <summary>The honest empty state: no in-window file detail for THIS
+    /// writer (Deep scan off, or nothing above the floor in the window).</summary>
+    public static string DrillDownNoDataNote(string writerName) =>
+        $"No file detail for {writerName} in the last 24 hours.";
+
+    /// <summary>
+    /// The empty state's companion (shown only while Deep scan is off): what
+    /// the feature would show - the discovery the control offers.
+    /// </summary>
+    public const string DrillDownEnableHint =
+        "Deep scan attributes writes to files and volumes - enable it to see them.";
+
+    /// <summary>
+    /// The drill-down panel's close action + its screen-reader name.
+    /// </summary>
+    public const string DrillDownCloseButtonLabel = "Close";
+    public const string DrillDownCloseUiaName = "Close file detail";
+
+    /// <summary>
+    /// The leaderboard row's screen-reader help text (ticket #26): the row
+    /// is ONE click target opening the writer's drill-down.
+    /// </summary>
+    public const string DrillDownRowHelpText =
+        "Show which files and volumes this writer's writes land on";
+
     // ---------- exposure panel ----------
 
     /// <summary>
@@ -498,4 +653,14 @@ public static class AdvancedViewCopy
     public const string ChipSelf = "Self-footprint";
     public const string ChipContext = "Context";
     public const string ChipIdle = "writing while idle";
+
+    /// <summary>
+    /// The Deep-scan degraded chip (ticket #26, user story 13): a DISTINCT
+    /// state marker - events are ACTUALLY being lost right now (the loss
+    /// signal drives it) - beside the Deep-scan control. The screen-reader
+    /// name says what is happening; the chip text stays short like the rest
+    /// of the vocabulary.
+    /// </summary>
+    public const string ChipAttributionDegraded = "Attribution degraded";
+    public const string ChipAttributionDegradedUiaName = "Attribution degraded - some writes are not being recorded";
 }

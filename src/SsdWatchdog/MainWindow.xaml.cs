@@ -90,6 +90,10 @@ public partial class MainWindow : Window
         // The dashboard's switched-off cards carry the same one action as the
         // Simple rows (ticket #12's refinement): one event up to the App.
         Dashboard.SmartEnableRequested += request => SmartEnableRequested?.Invoke(request);
+
+        // The dashboard's Deep-scan control (ticket #26): one event up to the
+        // App - it owns the enable/disable flows and the state.
+        Dashboard.DeepScanToggleRequested += (_, _) => DeepScanToggleRequested?.Invoke(this, EventArgs.Empty);
     }
 
     /// <summary>
@@ -131,6 +135,14 @@ public partial class MainWindow : Window
     /// </summary>
     public event Action<UpdateActionKind>? UpdateActionRequested;
 
+    /// <summary>
+    /// Raised when the user clicks the Deep-scan control's [Enable] or
+    /// [Disable] button (ticket #26). The App owns the flows: the disclosed
+    /// enable (one admin prompt + the per-user sign-in task) and the stop +
+    /// task removal.
+    /// </summary>
+    public event EventHandler? DeepScanToggleRequested;
+
     private Func<string, bool> _smartEnableInProgress = _ => false;
 
     /// <summary>
@@ -148,6 +160,17 @@ public partial class MainWindow : Window
             _smartEnableInProgress = value ?? (_ => false);
             Dashboard.SetSmartEnableInProgressResolver(_smartEnableInProgress);
         }
+    }
+
+    /// <summary>
+    /// The Deep-scan control's state resolver (ticket #26): the App reads the
+    /// controller's state through it per projection (the resolver pattern,
+    /// the SmartEnableInProgress precedent). The setter fans it out to the
+    /// dashboard. Null = plainly off.
+    /// </summary>
+    public Func<DeepScanControlState>? DeepScanStateProvider
+    {
+        set => Dashboard.SetDeepScanStateProvider(value);
     }
 
     /// <summary>
