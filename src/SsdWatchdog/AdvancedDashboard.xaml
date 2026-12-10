@@ -16,16 +16,17 @@
         view-dependent right button - hand-check round 2): the dashboard
         carries no back bar and no duplicate title. Hand-check r4 (ticket
         #2): its scroll column spans the shell's symmetric inset - the same
-        horizontal spacing the Simple view uses - and scrolls under an
-        overlay scrollbar (OverlayScrollViewerStyle) that floats over the
-        column's right edge instead of eating into it. WPF deviations noted
-        in the ticket report: no letter-spacing/text-transform, no tabular
-        figures.
+        horizontal spacing the Simple view uses. Hand-check r5 (ticket #2):
+        its scrollbar (OverlayScrollViewer) is an edge overlay - flush with
+        the window's outer right edge, over the empty margin zone OUTSIDE the
+        content insets - and it auto-hides (fades in on wheel/scroll/drag/
+        edge hover, out when idle). WPF deviations noted in the ticket report:
+        no letter-spacing/text-transform, no tabular figures.
     -->
-    <ScrollViewer Background="{StaticResource WindowBackgroundBrush}"
-                  Style="{StaticResource OverlayScrollViewerStyle}"
-                  VerticalScrollBarVisibility="Auto"
-                  HorizontalScrollBarVisibility="Disabled">
+    <loc:OverlayScrollViewer Background="{StaticResource WindowBackgroundBrush}"
+                             Style="{StaticResource OverlayScrollViewerStyle}"
+                             VerticalScrollBarVisibility="Auto"
+                             HorizontalScrollBarVisibility="Disabled">
         <StackPanel>
             <Grid Margin="0,20,0,22">
                 <Grid.RowDefinitions>
@@ -903,5 +904,5 @@
                 </Grid>
             </Grid>
         </StackPanel>
-    </ScrollViewer>
+    </loc:OverlayScrollViewer>
 </UserControl>

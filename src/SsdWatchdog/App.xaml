@@ -226,8 +226,9 @@
              or it leaks). Hand-check r4 (ticket #2): the bar is the modern
              overlay treatment - an 8 px strip with a TRANSPARENT track and a
              thin rounded semi-transparent thumb (the GreyLight token hue at
-             65 % alpha, brightening to 80 % on hover/drag). It floats over
-             the content's right edge via OverlayScrollViewerStyle instead of
+             65 % alpha, brightening to 80 % on hover/drag). Hand-check r5:
+             it sits FLUSH with the window's outer right edge (OverlayScroll-
+             ViewerStyle's edge strip), fading itself out when idle instead of
              reserving a layout column, so the right margin never reads
              larger than the left. No arrow buttons (the wheel/drag/thumb
              carry it - the prototype's page scroll too). MinWidth/MinHeight
@@ -281,19 +282,26 @@
             </Style.Triggers>
         </Style>
 
-        <!-- Overlay ScrollViewer (hand-check r4, ticket #2): the ONE shared
-             treatment for both views' scrolling columns. Parts and bindings
-             mirror the framework's own default template
+        <!-- Overlay ScrollViewer (hand-check r4, ticket #2; hand-check r5:
+             edge-flush + auto-hide). The ONE shared treatment for both views'
+             scrolling columns (OverlayScrollViewer owns the fade behaviour).
+             Parts and bindings mirror the framework's own default template
              (ScrollViewer.CreateDefaultControlTemplate): PART_ScrollContent-
              Presenter carries Padding (as margin), Content, ContentTemplate
              and CanContentScroll; the bars carry Minimum/Maximum/ViewportSize
              plus a one-way Value binding on the viewer's offsets and the
-             computed visibility. The single change: the vertical bar shares
-             the content's cell, right-aligned, instead of sitting in an Auto
-             column that eats width - so the content column spans the FULL
-             symmetric inset (the shell margins are the only horizontal
-             spacing, identical in both views) and the thin semi-transparent
-             thumb floats over the content's right edge while scrolling. -->
+             computed visibility. The r4 change: the vertical bar shares the
+             content's cell instead of sitting in an Auto column that eats
+             width - so the content column spans the FULL symmetric inset.
+             The r5 change: the bar hangs in PART_EdgeStrip, a transparent
+             strip that reaches PAST the content cell into the shell's right
+             margin (the same 28 the shell insets use), right-aligned - so the
+             thin capsule sits FLUSH with the window's outer edge (OS/Fluent
+             overlay feel) and overlays the empty edge zone OUTSIDE the
+             content insets; the content width stays invariant with the bar up
+             or down. OverlayScrollViewer fades the bar in on wheel/scroll/
+             drag/edge-strip hover and out when idle; the computed-visibility
+             binding still collapses it entirely when the content fits. -->
         <Style x:Key="OverlayScrollViewerStyle" TargetType="{x:Type ScrollViewer}">
             <Setter Property="Template">
                 <Setter.Value>
@@ -304,17 +312,32 @@
                                                     Content="{TemplateBinding Content}"
                                                     ContentTemplate="{TemplateBinding ContentTemplate}"
                                                     CanContentScroll="{TemplateBinding CanContentScroll}" />
-                            <ScrollBar x:Name="PART_VerticalScrollBar"
-                                       Orientation="Vertical"
-                                       HorizontalAlignment="Right"
-                                       VerticalAlignment="Stretch"
-                                       Minimum="0"
-                                       Maximum="{TemplateBinding ScrollableHeight}"
-                                       ViewportSize="{TemplateBinding ViewportHeight}"
-                                       Value="{Binding VerticalOffset, Mode=OneWay, RelativeSource={RelativeSource TemplatedParent}}"
-                                       Visibility="{TemplateBinding ComputedVerticalScrollBarVisibility}"
-                                       Cursor="Arrow"
-                                       AutomationProperties.AutomationId="VerticalScrollBar" />
+                            <!-- Edge strip: 28 px wide (OverlayScrollViewer's
+                                 EdgeStripWidth), hung 28 px past the cell's
+                                 right edge via the negative margin, so its
+                                 right edge lands on the window's client edge.
+                                 Transparent background = the whole strip is
+                                 mouse-reachable (the fade-in trigger); the bar
+                                 inside is right-aligned = the window's
+                                 rightmost 8 px. -->
+                            <Grid x:Name="PART_EdgeStrip"
+                                  Width="28"
+                                  Margin="0,0,-28,0"
+                                  HorizontalAlignment="Right"
+                                  VerticalAlignment="Stretch"
+                                  Background="Transparent">
+                                <ScrollBar x:Name="PART_VerticalScrollBar"
+                                           Orientation="Vertical"
+                                           HorizontalAlignment="Right"
+                                           VerticalAlignment="Stretch"
+                                           Minimum="0"
+                                           Maximum="{TemplateBinding ScrollableHeight}"
+                                           ViewportSize="{TemplateBinding ViewportHeight}"
+                                           Value="{Binding VerticalOffset, Mode=OneWay, RelativeSource={RelativeSource TemplatedParent}}"
+                                           Visibility="{TemplateBinding ComputedVerticalScrollBarVisibility}"
+                                           Cursor="Arrow"
+                                           AutomationProperties.AutomationId="VerticalScrollBar" />
+                            </Grid>
                             <ScrollBar x:Name="PART_HorizontalScrollBar"
                                        Orientation="Horizontal"
                                        HorizontalAlignment="Stretch"

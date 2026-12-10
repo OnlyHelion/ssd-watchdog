@@ -32,10 +32,12 @@
         + subtitle left, a single ghost-family action right whose label and
         meaning follow the view. Hand-check r4 (ticket #2): both views'
         content columns span the SAME symmetric inset - the shell margins
-        below are the only horizontal spacing in either view - and the
-        scrollbar is an overlay (thin semi-transparent thumb floating over
-        the content's right edge, App.xaml's OverlayScrollViewerStyle), so
-        the right margin never reads larger than the left while scrolling.
+        below are the only horizontal spacing in either view. Hand-check r5
+        (ticket #2): the scrollbar is an edge overlay that AUTO-HIDES - flush
+        with the window's outer right edge, invisible when idle (fade in on
+        wheel/scroll/drag/edge hover, fade out after; OverlayScrollViewer +
+        App.xaml's OverlayScrollViewerStyle), so the right margin never reads
+        larger than the left.
         Semantic colours: green = healthy, amber = anomaly (red is reserved
         for signature-confirmed problems, ticket #4).
     -->
@@ -74,14 +76,16 @@
              update notice, the drive rows / problem rows and the footer all
              live inside, so nothing is ever out of reach at any window size.
              Hand-check r4 (ticket #2): the column spans the shell cell edge
-             to edge - the SAME symmetric inset the Advanced dashboard uses -
-             and the scrollbar overlays the column's right edge
-             (OverlayScrollViewerStyle) instead of reserving a right margin,
-             so left and right read equal with or without the bar up. -->
-        <ScrollViewer x:Name="SimpleScroll" Grid.Row="1"
-                      Style="{StaticResource OverlayScrollViewerStyle}"
-                      VerticalScrollBarVisibility="Auto"
-                      HorizontalScrollBarVisibility="Disabled">
+             to edge - the SAME symmetric inset the Advanced dashboard uses.
+             Hand-check r5 (ticket #2): its scrollbar (OverlayScrollViewer) is
+             an edge overlay - flush with the window's outer right edge, over
+             the empty margin zone OUTSIDE the content insets (content width
+             invariant with the bar up or down) - and it fades itself out when
+             idle, in on wheel/scroll/drag/edge hover. -->
+        <loc:OverlayScrollViewer x:Name="SimpleScroll" Grid.Row="1"
+                                 Style="{StaticResource OverlayScrollViewerStyle}"
+                                 VerticalScrollBarVisibility="Auto"
+                                 HorizontalScrollBarVisibility="Disabled">
             <StackPanel x:Name="SimpleContent" Margin="0" VerticalAlignment="Top">
 
                 <!-- Verdict card: status dot + one-line verdict (updated live) -->
@@ -350,7 +354,7 @@
                                Foreground="{StaticResource MutedTextBrush}" />
                 </StackPanel>
             </StackPanel>
-        </ScrollViewer>
+        </loc:OverlayScrollViewer>
 
         <!-- The Advanced dashboard (ticket #8) takes the whole body cell when
              shown; its own ScrollViewer scrolls it, so it never nests inside
