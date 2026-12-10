@@ -26,6 +26,37 @@
         Simple's verdict card. WPF deviations noted in the ticket report:
         no letter-spacing/text-transform, no tabular figures.
     -->
+    <UserControl.Resources>
+        <!-- The leaderboard row as ONE click target (ticket #26's drill-down:
+             click a writer -> which files and volumes its writes land on).
+             Flat and chromeless - the row keeps its look; the button is the
+             hit zone, with a faint accent tint on hover so the clickability
+             reads without changing the design language. -->
+        <Style x:Key="WriterRowButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="6,4" />
+            <Setter Property="Margin" Value="-6,0" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="{TemplateBinding Background}"
+                                CornerRadius="6"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter />
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="#1458A6FF" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+    </UserControl.Resources>
     <loc:OverlayScrollViewer Background="{StaticResource WindowBackgroundBrush}"
                              Style="{StaticResource OverlayScrollViewerStyle}"
                              VerticalScrollBarVisibility="Auto"
@@ -554,115 +585,274 @@
                                         <Border BorderBrush="{StaticResource CardBorderBrush}"
                                                 BorderThickness="0,0,0,1"
                                                 Padding="0,10">
-                                            <StackPanel>
-                                                <!-- Name + status chip + idle badge + GB/day. -->
-                                                <Grid>
-                                                    <Grid.ColumnDefinitions>
-                                                        <ColumnDefinition Width="*" />
-                                                        <ColumnDefinition Width="Auto" />
-                                                    </Grid.ColumnDefinitions>
-                                                    <StackPanel Grid.Column="0" Orientation="Horizontal">
-                                                        <TextBlock Text="{Binding Name}"
-                                                                   FontSize="13.5" FontWeight="SemiBold"
-                                                                   VerticalAlignment="Center" />
-                                                        <Border CornerRadius="10" Padding="8,1"
-                                                                Margin="8,0,0,0" VerticalAlignment="Center">
-                                                            <Border.Style>
-                                                                <Style TargetType="Border">
-                                                                    <Setter Property="Background" Value="{StaticResource ChipAllowBackgroundBrush}" />
-                                                                    <Style.Triggers>
-                                                                        <DataTrigger Binding="{Binding ChipKey}" Value="Sig">
-                                                                            <Setter Property="Background" Value="{StaticResource ChipSigBackgroundBrush}" />
-                                                                        </DataTrigger>
-                                                                        <DataTrigger Binding="{Binding ChipKey}" Value="Anomaly">
-                                                                            <Setter Property="Background" Value="{StaticResource ChipAnomalyBackgroundBrush}" />
-                                                                        </DataTrigger>
-                                                                        <DataTrigger Binding="{Binding ChipKey}" Value="Self">
-                                                                            <Setter Property="Background" Value="{StaticResource ChipSelfBackgroundBrush}" />
-                                                                        </DataTrigger>
-                                                                    </Style.Triggers>
-                                                                </Style>
-                                                            </Border.Style>
-                                                            <!-- Chip text: one style, per-key Foreground
-                                                                 setters (a trigger may not swap the Style
-                                                                 itself - WPF refuses it at seal time). -->
-                                                            <TextBlock Text="{Binding ChipText}" VerticalAlignment="Center">
-                                                                <TextBlock.Style>
-                                                                    <Style TargetType="TextBlock" BasedOn="{StaticResource ChipTextStyle}">
-                                                                        <Setter Property="Foreground" Value="{StaticResource GreyLightBrush}" />
+                                            <!-- Ticket #26: the row is ONE click
+                                                 target - it opens this writer's
+                                                 drill-down (files + volumes) in
+                                                 the panel below the list. -->
+                                            <Button Style="{StaticResource WriterRowButtonStyle}"
+                                                    Click="WriterRow_Click"
+                                                    AutomationProperties.Name="{Binding AutomationName}"
+                                                    AutomationProperties.HelpText="{x:Static loc:AdvancedViewCopy.DrillDownRowHelpText}">
+                                                <StackPanel>
+                                                    <!-- Name + status chip + idle badge + GB/day. -->
+                                                    <Grid>
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="*" />
+                                                            <ColumnDefinition Width="Auto" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <StackPanel Grid.Column="0" Orientation="Horizontal">
+                                                            <TextBlock Text="{Binding Name}"
+                                                                       FontSize="13.5" FontWeight="SemiBold"
+                                                                       VerticalAlignment="Center" />
+                                                            <Border CornerRadius="10" Padding="8,1"
+                                                                    Margin="8,0,0,0" VerticalAlignment="Center">
+                                                                <Border.Style>
+                                                                    <Style TargetType="Border">
+                                                                        <Setter Property="Background" Value="{StaticResource ChipAllowBackgroundBrush}" />
                                                                         <Style.Triggers>
                                                                             <DataTrigger Binding="{Binding ChipKey}" Value="Sig">
-                                                                                <Setter Property="Foreground" Value="{StaticResource AccentBlueLightBrush}" />
+                                                                                <Setter Property="Background" Value="{StaticResource ChipSigBackgroundBrush}" />
                                                                             </DataTrigger>
                                                                             <DataTrigger Binding="{Binding ChipKey}" Value="Anomaly">
-                                                                                <Setter Property="Foreground" Value="{StaticResource AmberLightBrush}" />
+                                                                                <Setter Property="Background" Value="{StaticResource ChipAnomalyBackgroundBrush}" />
                                                                             </DataTrigger>
                                                                             <DataTrigger Binding="{Binding ChipKey}" Value="Self">
-                                                                                <Setter Property="Foreground" Value="{StaticResource SelfFootprintLightBrush}" />
+                                                                                <Setter Property="Background" Value="{StaticResource ChipSelfBackgroundBrush}" />
                                                                             </DataTrigger>
                                                                         </Style.Triggers>
                                                                     </Style>
-                                                                </TextBlock.Style>
-                                                            </TextBlock>
-                                                        </Border>
-                                                        <Border CornerRadius="10" Padding="8,1"
-                                                                Margin="6,0,0,0" VerticalAlignment="Center"
-                                                                Background="{StaticResource ChipIdleBackgroundBrush}"
-                                                                Visibility="{Binding IsWritingWhileIdle, Converter={StaticResource BoolToVisibilityConverter}}">
-                                                            <TextBlock Text="{x:Static loc:AdvancedViewCopy.ChipIdle}"
-                                                                       Style="{StaticResource ChipAnomalyTextStyle}" />
-                                                        </Border>
-                                                    </StackPanel>
-                                                    <TextBlock Grid.Column="1" VerticalAlignment="Center">
-                                                        <Run Text="{Binding GbPerDayText}" FontSize="18" FontWeight="Bold" />
-                                                        <Run Text=" GB/day" FontSize="11" FontWeight="Bold"
-                                                             Foreground="{StaticResource MutedTextBrush}" />
-                                                    </TextBlock>
-                                                </Grid>
-
-                                                <!-- The bar: fraction of the top writer; amber while idle. -->
-                                                <Border Height="6" CornerRadius="3"
-                                                        Background="{StaticResource CardBorderBrush}"
-                                                        Margin="0,7,0,6">
-                                                    <Grid>
-                                                        <Grid.ColumnDefinitions>
-                                                            <ColumnDefinition Width="{Binding BarFilledColumn}" />
-                                                            <ColumnDefinition Width="{Binding BarRemainderColumn}" />
-                                                        </Grid.ColumnDefinitions>
-                                                        <Border Grid.Column="0" CornerRadius="3">
-                                                            <Border.Style>
-                                                                <Style TargetType="Border">
-                                                                    <Setter Property="Background" Value="{StaticResource AccentBlueBrush}" />
-                                                                    <Style.Triggers>
-                                                                        <DataTrigger Binding="{Binding BarIsIdle}" Value="True">
-                                                                            <Setter Property="Background" Value="{StaticResource AmberBrush}" />
-                                                                        </DataTrigger>
-                                                                    </Style.Triggers>
-                                                                </Style>
-                                                            </Border.Style>
-                                                        </Border>
+                                                                </Border.Style>
+                                                                <!-- Chip text: one style, per-key Foreground
+                                                                     setters (a trigger may not swap the Style
+                                                                     itself - WPF refuses it at seal time). -->
+                                                                <TextBlock Text="{Binding ChipText}" VerticalAlignment="Center">
+                                                                    <TextBlock.Style>
+                                                                        <Style TargetType="TextBlock" BasedOn="{StaticResource ChipTextStyle}">
+                                                                            <Setter Property="Foreground" Value="{StaticResource GreyLightBrush}" />
+                                                                            <Style.Triggers>
+                                                                                <DataTrigger Binding="{Binding ChipKey}" Value="Sig">
+                                                                                    <Setter Property="Foreground" Value="{StaticResource AccentBlueLightBrush}" />
+                                                                                </DataTrigger>
+                                                                                <DataTrigger Binding="{Binding ChipKey}" Value="Anomaly">
+                                                                                    <Setter Property="Foreground" Value="{StaticResource AmberLightBrush}" />
+                                                                                </DataTrigger>
+                                                                                <DataTrigger Binding="{Binding ChipKey}" Value="Self">
+                                                                                    <Setter Property="Foreground" Value="{StaticResource SelfFootprintLightBrush}" />
+                                                                                </DataTrigger>
+                                                                            </Style.Triggers>
+                                                                        </Style>
+                                                                    </TextBlock.Style>
+                                                                </TextBlock>
+                                                            </Border>
+                                                            <Border CornerRadius="10" Padding="8,1"
+                                                                    Margin="6,0,0,0" VerticalAlignment="Center"
+                                                                    Background="{StaticResource ChipIdleBackgroundBrush}"
+                                                                    Visibility="{Binding IsWritingWhileIdle, Converter={StaticResource BoolToVisibilityConverter}}">
+                                                                <TextBlock Text="{x:Static loc:AdvancedViewCopy.ChipIdle}"
+                                                                           Style="{StaticResource ChipAnomalyTextStyle}" />
+                                                            </Border>
+                                                        </StackPanel>
+                                                        <TextBlock Grid.Column="1" VerticalAlignment="Center">
+                                                            <Run Text="{Binding GbPerDayText}" FontSize="18" FontWeight="Bold" />
+                                                            <Run Text=" GB/day" FontSize="11" FontWeight="Bold"
+                                                                 Foreground="{StaticResource MutedTextBrush}" />
+                                                        </TextBlock>
                                                     </Grid>
-                                                </Border>
 
-                                                <!-- Sub-line: what it is doing right now. -->
-                                                <TextBlock FontSize="12" Foreground="{StaticResource MutedTextBrush}">
-                                                    <Run Text="{Binding MbPerSecText}" FontWeight="Bold"
-                                                         Foreground="{StaticResource PrimaryTextBrush}" />
-                                                    <Run Text=" MB/s right now" />
-                                                </TextBlock>
+                                                    <!-- The bar: fraction of the top writer; amber while idle. -->
+                                                    <Border Height="6" CornerRadius="3"
+                                                            Background="{StaticResource CardBorderBrush}"
+                                                            Margin="0,7,0,6">
+                                                        <Grid>
+                                                            <Grid.ColumnDefinitions>
+                                                                <ColumnDefinition Width="{Binding BarFilledColumn}" />
+                                                                <ColumnDefinition Width="{Binding BarRemainderColumn}" />
+                                                            </Grid.ColumnDefinitions>
+                                                            <Border Grid.Column="0" CornerRadius="3">
+                                                                <Border.Style>
+                                                                    <Style TargetType="Border">
+                                                                        <Setter Property="Background" Value="{StaticResource AccentBlueBrush}" />
+                                                                        <Style.Triggers>
+                                                                            <DataTrigger Binding="{Binding BarIsIdle}" Value="True">
+                                                                                <Setter Property="Background" Value="{StaticResource AmberBrush}" />
+                                                                            </DataTrigger>
+                                                                        </Style.Triggers>
+                                                                    </Style>
+                                                                </Border.Style>
+                                                            </Border>
+                                                        </Grid>
+                                                    </Border>
 
-                                                <!-- Signature line: the named bug + fix (blue). -->
-                                                <TextBlock Text="{Binding SignatureLine}"
-                                                           FontSize="12" FontWeight="SemiBold"
-                                                           TextWrapping="Wrap"
-                                                           Margin="0,4,0,0"
-                                                           Foreground="{StaticResource AccentBlueLightBrush}"
-                                                           Visibility="{Binding SignatureLine, Converter={StaticResource StringToVisibilityConverter}}" />
-                                            </StackPanel>
+                                                    <!-- Sub-line: what it is doing right now. -->
+                                                    <TextBlock FontSize="12" Foreground="{StaticResource MutedTextBrush}">
+                                                        <Run Text="{Binding MbPerSecText}" FontWeight="Bold"
+                                                             Foreground="{StaticResource PrimaryTextBrush}" />
+                                                        <Run Text=" MB/s right now" />
+                                                    </TextBlock>
+
+                                                    <!-- Signature line: the named bug + fix (blue). -->
+                                                    <TextBlock Text="{Binding SignatureLine}"
+                                                               FontSize="12" FontWeight="SemiBold"
+                                                               TextWrapping="Wrap"
+                                                               Margin="0,4,0,0"
+                                                               Foreground="{StaticResource AccentBlueLightBrush}"
+                                                               Visibility="{Binding SignatureLine, Converter={StaticResource StringToVisibilityConverter}}" />
+                                                </StackPanel>
+                                            </Button>
                                         </Border>
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
+
+                            <!-- Ticket #26: the per-writer drill-down panel -
+                                 opens when a leaderboard row is clicked (the
+                                 same units as the leaderboard's file figures),
+                                 carries the standing best-effort note, and
+                                 closes on its own button or by re-clicking the
+                                 row. Collapsed when nothing is selected. -->
+                            <Border x:Name="DrillDownPanel"
+                                    Visibility="Collapsed"
+                                    Margin="0,12,0,0"
+                                    Background="{StaticResource WindowBackgroundBrush}"
+                                    BorderBrush="{StaticResource CardBorderBrush}"
+                                    BorderThickness="1" CornerRadius="10"
+                                    Padding="12,10">
+                                <StackPanel>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock x:Name="DrillDownTitleText"
+                                                   Grid.Column="0"
+                                                   FontSize="12.5" FontWeight="SemiBold"
+                                                   TextWrapping="Wrap"
+                                                   VerticalAlignment="Center" />
+                                        <Button x:Name="DrillDownCloseButton"
+                                                Grid.Column="1"
+                                                Style="{StaticResource ChipActionButtonStyle}"
+                                                Margin="8,0,0,0"
+                                                VerticalAlignment="Center"
+                                                Click="DrillDownClose_Click" />
+                                    </Grid>
+                                    <TextBlock x:Name="DrillDownWindowNoteText"
+                                               FontSize="11.5" Margin="0,3,0,0"
+                                               Foreground="{StaticResource MutedTextBrush}"
+                                               Visibility="Collapsed" />
+                                    <TextBlock x:Name="DrillDownVolumesHeadingText"
+                                               FontSize="11" FontWeight="Bold"
+                                               Margin="0,7,0,2"
+                                               Foreground="{StaticResource MutedTextBrush}"
+                                               Visibility="Collapsed" />
+                                    <TextBlock x:Name="DrillDownVolumesTextBlock"
+                                               FontSize="12.5" TextWrapping="Wrap"
+                                               Foreground="{StaticResource MutedTextBrush}"
+                                               Visibility="Collapsed" />
+                                    <TextBlock x:Name="DrillDownFilesHeadingText"
+                                               FontSize="11" FontWeight="Bold"
+                                               Margin="0,7,0,2"
+                                               Foreground="{StaticResource MutedTextBrush}"
+                                               Visibility="Collapsed" />
+                                    <ItemsControl x:Name="DrillDownFilesList">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Grid Margin="0,1">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock Grid.Column="0"
+                                                               Text="{Binding FilePath}"
+                                                               FontSize="12" TextWrapping="Wrap"
+                                                               VerticalAlignment="Center" />
+                                                    <TextBlock Grid.Column="1"
+                                                               Text="{Binding BytesText}"
+                                                               FontSize="12" FontWeight="SemiBold"
+                                                               Margin="10,0,0,0"
+                                                               VerticalAlignment="Center"
+                                                               Foreground="{StaticResource PrimaryTextBrush}" />
+                                                </Grid>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                    <TextBlock x:Name="DrillDownFilesShownNoteText"
+                                               FontSize="11.5" Margin="0,4,0,0"
+                                               Foreground="{StaticResource MutedTextBrush}"
+                                               Visibility="Collapsed" />
+                                    <TextBlock x:Name="DrillDownNoDataNoteText"
+                                               FontSize="12.5" TextWrapping="Wrap"
+                                               Margin="0,2,0,0"
+                                               Foreground="{StaticResource MutedTextBrush}"
+                                               Visibility="Collapsed" />
+                                    <TextBlock x:Name="DrillDownEnableHintText"
+                                               FontSize="12" TextWrapping="Wrap"
+                                               Margin="0,4,0,0"
+                                               Foreground="{StaticResource MutedTextBrush}"
+                                               Visibility="Collapsed" />
+                                    <!-- The standing best-effort note (amber):
+                                         figures are approximate by nature; the
+                                         loss signal switches the wording. -->
+                                    <TextBlock x:Name="DrillDownBestEffortNoteText"
+                                               FontSize="11.5" TextWrapping="Wrap"
+                                               Margin="0,7,0,0"
+                                               Foreground="{StaticResource AmberLightBrush}"
+                                               Visibility="Collapsed" />
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Ticket #26: the Deep-scan enable control -
+                                 leaderboard-adjacent (the spec's default):
+                                 attribution is about THESE writers, and the
+                                 view-switch header stays clean. Enable drives
+                                 the disclosed flow (one admin prompt + the
+                                 per-user sign-in task); Disable stops the
+                                 collector and removes the task. The degraded
+                                 chip is the loss signal's distinct state. -->
+                            <Border Margin="0,12,0,0"
+                                    BorderBrush="{StaticResource CardBorderBrush}"
+                                    BorderThickness="0,1,0,0"
+                                    Padding="0,10,0,0">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="{x:Static loc:AdvancedViewCopy.DeepScanHeading}"
+                                                       FontSize="12" FontWeight="Bold"
+                                                       VerticalAlignment="Center"
+                                                       Foreground="{StaticResource MutedTextBrush}" />
+                                            <Border x:Name="DeepScanDegradedChip"
+                                                    CornerRadius="10" Padding="8,1"
+                                                    Margin="8,0,0,0"
+                                                    VerticalAlignment="Center"
+                                                    Background="{StaticResource ChipAnomalyBackgroundBrush}"
+                                                    Visibility="Collapsed"
+                                                    AutomationProperties.Name="{x:Static loc:AdvancedViewCopy.ChipAttributionDegradedUiaName}">
+                                                <TextBlock Text="{x:Static loc:AdvancedViewCopy.ChipAttributionDegraded}"
+                                                           Style="{StaticResource ChipAnomalyTextStyle}"
+                                                           VerticalAlignment="Center" />
+                                            </Border>
+                                        </StackPanel>
+                                        <TextBlock x:Name="DeepScanStatusText"
+                                                   FontSize="12" TextWrapping="Wrap"
+                                                   Margin="0,4,0,0"
+                                                   Foreground="{StaticResource MutedTextBrush}" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal"
+                                                VerticalAlignment="Top" Margin="8,0,0,0">
+                                        <Button x:Name="DeepScanEnableButton"
+                                                Style="{StaticResource GhostInlineButtonStyle}"
+                                                Click="DeepScanEnableButton_Click"
+                                                Visibility="Collapsed" />
+                                        <Button x:Name="DeepScanDisableButton"
+                                                Style="{StaticResource GhostInlineButtonStyle}"
+                                                Click="DeepScanDisableButton_Click"
+                                                Visibility="Collapsed" />
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
                         </StackPanel>
                     </Border>
 
@@ -790,6 +980,11 @@
                                                            Margin="0,2,0,0"
                                                            Foreground="{StaticResource MutedTextBrush}"
                                                            Visibility="{Binding FileDetail, Converter={StaticResource StringToVisibilityConverter}}" />
+                                                <TextBlock Text="{Binding BestEffortNote}"
+                                                           FontSize="11.5" TextWrapping="Wrap"
+                                                           Margin="0,3,0,0"
+                                                           Foreground="{StaticResource AmberLightBrush}"
+                                                           Visibility="{Binding BestEffortNote, Converter={StaticResource StringToVisibilityConverter}}" />
                                                 <TextBlock Text="{Binding LifecycleLine}"
                                                            FontSize="11.5"
                                                            Margin="0,3,0,0"

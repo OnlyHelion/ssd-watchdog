@@ -452,6 +452,154 @@ public class AdvancedViewCopyTests
             Assert.Equal(AdvancedViewCopy.WearUnavailableNote, note);
         }
     }
+
+    // ---------- Deep-scan control + writer drill-down (ticket #26) ----------
+
+    [Fact]
+    public void DeepScanControlStringsAreGlossarySafe()
+    {
+        // The ticket's jargon rule: the glossary's avoid-list (ETW mode, full
+        // scan, trace mode) never appears in the UI, and the internal machinery
+        // words (collector, session, provider, elevation) stay out of user copy -
+        // the user's words are "admin rights" / "admin prompt".
+        string[] strings =
+        [
+            AdvancedViewCopy.DeepScanHeading,
+            AdvancedViewCopy.DeepScanOffDisclosure,
+            AdvancedViewCopy.DeepScanOnStatus,
+            AdvancedViewCopy.DeepScanOnNotRunningStatus,
+            AdvancedViewCopy.DeepScanAwaitingPromptStatus,
+            AdvancedViewCopy.DeepScanTurningOffStatus,
+            AdvancedViewCopy.DeepScanBusyFallbackStatus,
+            AdvancedViewCopy.DeepScanCancelledStatus,
+            AdvancedViewCopy.DeepScanFailedStatus,
+            AdvancedViewCopy.DeepScanDisableFailedStatus,
+            AdvancedViewCopy.ChipAttributionDegraded,
+            AdvancedViewCopy.ChipAttributionDegradedUiaName,
+            AdvancedViewCopy.BestEffortNote,
+            AdvancedViewCopy.BestEffortNoteDegraded,
+            AdvancedViewCopy.DrillDownWindowNote,
+            AdvancedViewCopy.DrillDownVolumesHeading,
+            AdvancedViewCopy.DrillDownFilesHeading,
+            AdvancedViewCopy.DrillDownEnableHint,
+            AdvancedViewCopy.DrillDownRowHelpText,
+            AdvancedViewCopy.DrillDownTitle("chrome"),
+            AdvancedViewCopy.DrillDownNoDataNote("chrome"),
+            AdvancedViewCopy.DrillDownFilesShownNote(10, 200),
+        ];
+
+        foreach (string text in strings)
+        {
+            Assert.DoesNotContain("ETW", text, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("kernel", text, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("trace", text, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("full scan", text, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("collector", text, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("session", text, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("provider", text, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("elevat", text, StringComparison.OrdinalIgnoreCase); // elevation jargon
+            Assert.DoesNotContain("PID", text, StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    [Fact]
+    public void DeepScanDisclosureNamesTheAdminPromptAndTheSignInTask()
+    {
+        // User stories 2 + 3: the Enable flow discloses what Windows will do -
+        // one admin prompt, one per-user sign-in task - so the user consents
+        // with full knowledge, and that it is reversible.
+        Assert.Contains("admin rights", AdvancedViewCopy.DeepScanOffDisclosure, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("sign-in", AdvancedViewCopy.DeepScanOffDisclosure, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("turn it off", AdvancedViewCopy.DeepScanOffDisclosure, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal("Deep scan", AdvancedViewCopy.DeepScanHeading);
+    }
+
+    [Fact]
+    public void DeepScanCancelledFlowSaysPlainlyThatElevationIsRequired()
+    {
+        // User story 4: a declined prompt leaves Deep scan plainly unavailable
+        // (the rate tier unaffected) and the UI says plainly that attribution
+        // needs elevation - never a retry, never a weaker source.
+        Assert.Contains("admin rights", AdvancedViewCopy.DeepScanCancelledStatus, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("cancelled", AdvancedViewCopy.DeepScanCancelledStatus, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("not be retried", AdvancedViewCopy.DeepScanCancelledStatus, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void BestEffortNoteSwitchesOnTheLossSignal()
+    {
+        // User stories 12 + 13: the standing note says the figures are
+        // approximate by nature; the degraded variant says events are ACTUALLY
+        // being lost right now (the loss signal drives it).
+        Assert.Equal(AdvancedViewCopy.BestEffortNote, AdvancedViewCopy.BestEffortNoteFor(false));
+        Assert.Equal(AdvancedViewCopy.BestEffortNoteDegraded, AdvancedViewCopy.BestEffortNoteFor(true));
+        Assert.NotEqual(AdvancedViewCopy.BestEffortNote, AdvancedViewCopy.BestEffortNoteDegraded);
+        Assert.Contains("best-effort", AdvancedViewCopy.BestEffortNote, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void DegradedChipHasItsOwnVocabulary()
+    {
+        // The degraded state is DISTINCT from the standing note (a chip, not
+        // just a longer sentence) and says what is happening.
+        Assert.Equal("Attribution degraded", AdvancedViewCopy.ChipAttributionDegraded);
+        Assert.Contains("not being recorded", AdvancedViewCopy.ChipAttributionDegradedUiaName, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void DrillDownTitleNamesTheWriterItWasClickedOn()
+    {
+        // User story 9: the panel is the clicked writer's - the title carries
+        // the row's own name (the PDH instance form, as shown in the list).
+        Assert.Equal("Where chrome's writes land", AdvancedViewCopy.DrillDownTitle("chrome"));
+        Assert.Equal("Where msedge#23's writes land", AdvancedViewCopy.DrillDownTitle("msedge#23"));
+    }
+
+    [Fact]
+    public void DrillDownVolumesTextCarriesTheWholeListInLeaderboardUnits()
+    {
+        // User stories 10 + the ticket's drill-down: the SAME units as the
+        // leaderboard's file figures (GB above 1 GB, MB below - the existing
+        // attribution formatter), the whole volume list (the timeline's top-3
+        // cut is the timeline's, not the drill-down's).
+        var volumes = new List<VolumeTotal>
+        {
+            new("E:", 11_800_000_000),
+            new("C:", 2_400_000_000),
+            new("D:", 520_000_000),
+        };
+
+        Assert.Equal("E: 11.8 GB, C: 2.4 GB, D: 520.0 MB", AdvancedViewCopy.DrillDownVolumesText(volumes));
+        Assert.Null(AdvancedViewCopy.DrillDownVolumesText([]));
+    }
+
+    [Fact]
+    public void DrillDownVolumesTextRendersAnUnknownDriveHonestly()
+    {
+        // The rollup row's contract, same as the timeline detail: a path with
+        // no drive-letter root degrades to "unknown", never to a wrong drive.
+        Assert.Equal(
+            "unknown 400.0 MB",
+            AdvancedViewCopy.DrillDownVolumesText([new VolumeTotal(null, 400_000_000)]));
+    }
+
+    [Fact]
+    public void DrillDownFilesShownNoteStatesTheCapHonestly()
+    {
+        // The per-process file list can run to the aggregator's cap (~200);
+        // the panel shows a top cut and SAYS so - never a silent drop.
+        Assert.Equal("Showing the top 10 of 200 files.", AdvancedViewCopy.DrillDownFilesShownNote(10, 200));
+        Assert.Equal(10, AdvancedViewCopy.DrillDownMaxFiles);
+    }
+
+    [Fact]
+    public void DrillDownNoDataNoteNamesTheWriterAndTheWindow()
+    {
+        // The honest empty state: no in-window detail for THIS writer. The
+        // enable hint is a separate string (shown only while Deep scan is off).
+        Assert.Equal("No file detail for chrome#23 in the last 24 hours.", AdvancedViewCopy.DrillDownNoDataNote("chrome#23"));
+        Assert.Contains("Deep scan", AdvancedViewCopy.DrillDownEnableHint, StringComparison.Ordinal);
+    }
 }
 
 /// <summary>
