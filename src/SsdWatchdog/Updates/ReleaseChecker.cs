@@ -7,8 +7,10 @@ namespace SsdWatchdog.Updates;
 /// the newest release tag against the installed version and decides whether to show
 /// a notice. Any uncertainty - rate limit, offline, no releases yet, unparseable tag -
 /// resolves to <see cref="UpdateCheckOutcome.Unavailable"/> so the app never nags
-/// and never shows an error. There is deliberately no update action here: the spec
-/// forbids auto-update/patching; the only output is a notice decision.
+/// and never shows an error. The check itself still decides notice-vs-silence only:
+/// what the notice's button DOES (ticket #28's winget upgrade or verified installer
+/// download) is selected by <see cref="UpdateActionSelector"/> - and the app never
+/// patches itself on any path.
 /// </summary>
 public static class ReleaseChecker
 {
@@ -50,7 +52,9 @@ public static class ReleaseChecker
 
         if (IsNewer(latestParts, installedParts))
         {
-            return new UpdateCheck(UpdateCheckOutcome.UpdateAvailable, FormatVersion(latestParts), latest.HtmlUrl);
+            // Ticket #28: the tag rides along for the update handoff's asset
+            // URLs (the check itself still decides notice-vs-silence only).
+            return new UpdateCheck(UpdateCheckOutcome.UpdateAvailable, FormatVersion(latestParts), latest.HtmlUrl, latest.TagName);
         }
 
         return new UpdateCheck(UpdateCheckOutcome.UpToDate, FormatVersion(latestParts), latest.HtmlUrl);
