@@ -7,6 +7,10 @@
     <UseWPF>true</UseWPF>
     <AssemblyName>ssd-watchdog</AssemblyName>
     <RootNamespace>SsdWatchdog</RootNamespace>
+    <!-- Brand mark (concept sheet 2026-12-10, A2+A1): exe icon in Explorer /
+         taskbar / shortcuts. Rebuild from assets/ssd-watchdog.svg with
+         assets/make-ico.ps1. -->
+    <ApplicationIcon>..\..\assets\ssd-watchdog.ico</ApplicationIcon>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <Version>0.1.0</Version>
