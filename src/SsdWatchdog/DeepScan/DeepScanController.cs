@@ -113,6 +113,19 @@ public sealed class DeepScanController : IDisposable
     /// the composition root marshals to the UI thread).</summary>
     public event Action? StateChanged;
 
+    /// <summary>
+    /// Raised with the aggregation rows that reached the store (ticket #25):
+    /// the composition root (App) wires this to the engine's attribution
+    /// window - the collector's figures reach detection through the App, and
+    /// the engine stays Persistence-free. Raised on the aggregator's thread;
+    /// subscribers must be fast and must not block.
+    /// </summary>
+    public event Action<IReadOnlyList<FileMinuteRollup>>? RowsCommitted
+    {
+        add => _aggregator.RowsCommitted += value;
+        remove => _aggregator.RowsCommitted -= value;
+    }
+
     private bool ConnectionDesired => _enabled || _enabling;
 
     /// <summary>

@@ -79,6 +79,34 @@ public class FileWriteAggregatorTests
     }
 
     [Fact]
+    public void CommittedRowsRideTheRowsCommittedEvent()
+    {
+        // Ticket #25's composition-root feed: the rows a commit persists are
+        // ALSO handed to subscribers in one go - the App wires them into the
+        // engine's attribution window (the engine stays Persistence-free),
+        // and the window never disagrees with the persisted history because
+        // both see the same rows. Nothing is raised when a commit has no
+        // rows (the empty-commit path stays silent).
+        var store = new FakeRollupStore();
+        var aggregator = new FileWriteAggregator(PersistenceConfig.Defaults, store);
+        var committed = new List<IReadOnlyList<FileMinuteRollup>>();
+        aggregator.RowsCommitted += rows => committed.Add(rows);
+
+        aggregator.Report(Batch(T0.AddSeconds(10),
+            Write("chrome", @"C:\Users\tonyc\Downloads\setup.exe", 2_000_000, T0.AddSeconds(5))));
+
+        // The open minute stays open until the frontier steps past it; no
+        // rows, no commit, no event yet.
+        Assert.Empty(committed);
+
+        aggregator.Report(Batch(T0.AddSeconds(70)));
+        aggregator.FlushPending(T0.AddSeconds(70));
+
+        var rows = Assert.Single(committed);
+        Assert.Equal(store.FileMinuteRows, rows); // the same rows the store holds
+    }
+
+    [Fact]
     public void FloorBoundaryIsInclusive()
     {
         var store = new FakeRollupStore();
