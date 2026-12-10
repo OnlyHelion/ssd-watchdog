@@ -43,6 +43,11 @@ using SsdWatchdog.Smart;
 ///     (exactly one notification per incident, across restarts), re-fires
 ///     while open update last-seen without re-notifying, dismissal is
 ///     terminal, and <see cref="IncidentTimeline"/> exposes the history.
+///   - Hand-check round 1 (ticket #3): the views' amber "writing while idle"
+///     presentation comes from <see cref="DetectionResult.IdleWritersNow"/>
+///     - writers at or above the idle-rate threshold while idle, union the
+///     top writers of open idle-write episodes - never from "any write
+///     during idle" (that painted every background writer amber).
 ///
 /// Code-review fixes (branch fix/code-review):
 ///   - Budget integration guards on previous-batch membership: a process
@@ -96,6 +101,20 @@ public sealed class DetectionEngine
 
     /// <summary>Process -> highest write rate seen during the current sustained episode.</summary>
     private readonly Dictionary<string, double> _writerCandidates = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Open idle-write episode id -> the writer it names (ticket #3 hand-check
+    /// fix): the top writers the engine keeps presenting as idle writers until
+    /// their episode is dismissed. Only idle-write episodes are recorded -
+    /// the sustained-idle-write generic or a Signature-confirmed raised IN
+    /// PLACE OF one; a daily-budget episode is not an idle-write episode and
+    /// a persisted SignatureMatch's origin is not knowable after a restart,
+    /// so neither is recorded (the named incident still surfaces on its own
+    /// chip/line). Guarded by <see cref="_lifecycleGate"/>.
+    /// </summary>
+    private readonly Dictionary<string, string> _idleEpisodeWriters = new(StringComparer.OrdinalIgnoreCase);
+
+
 
     /// <summary>Process -> when it was last observed (for budget interval integration).</summary>
     private readonly Dictionary<string, DateTimeOffset> _lastProcessSample = new(StringComparer.OrdinalIgnoreCase);
@@ -177,6 +196,14 @@ public sealed class DetectionEngine
                 if (episode.Kind == IncidentKind.SignatureMatch)
                 {
                     RestoreSignatureMatch(episode);
+                }
+                else if (episode.Kind == IncidentKind.SustainedIdleWrite)
+                {
+                    // A persisted open idle-write episode keeps naming its
+                    // writer across restarts (a persisted SignatureMatch's
+                    // origin - idle-write vs budget - is not stored, so it is
+                    // not recorded: its named incident surfaces on its own).
+                    _idleEpisodeWriters[episode.IncidentId] = episode.TopWriterProcess;
                 }
             }
         }
@@ -329,7 +356,46 @@ public sealed class DetectionEngine
             SignatureMatches = activeMatches,
             Exposures = EvaluateExposures(batch),
             AllowlistedWritersActive = ActiveAllowlistedWriters(batch),
+            IdleWritersNow = ComputeIdleWritersNow(batch, threshold),
         };
+    }
+
+    /// <summary>
+    /// The writers the engine presents as idle writers THIS TICK (ticket #3
+    /// hand-check fix): writers observed this tick at or above the configured
+    /// idle-rate threshold while the PC is idle (allowlist-excluded), UNION the
+    /// top writers of idle-write episodes still open, as raw observed instance
+    /// names - the views' amber "writing while idle" presentation must come
+    /// from this set, never from "any write during idle" (that painted every
+    /// background writer in hand-check round 1).
+    /// </summary>
+    private List<string> ComputeIdleWritersNow(ObservationBatch batch, double threshold)
+    {
+        var names = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        if (batch.IsIdle)
+        {
+            foreach (var p in batch.Processes)
+            {
+                if (p.BytesPerSecond >= threshold && !IsAllowlisted(p))
+                {
+                    names.Add(p.ProcessName);
+                }
+            }
+        }
+
+        // Open idle-write episodes keep naming their writer until dismissed:
+        // incidents persist until dismissed (spec user story 18), so the
+        // engine's truth outlives the writing itself.
+        lock (_lifecycleGate)
+        {
+            foreach (var writer in _idleEpisodeWriters.Values)
+            {
+                names.Add(writer);
+            }
+        }
+
+        return names.ToList();
     }
 
     /// <summary>
@@ -370,6 +436,7 @@ public sealed class DetectionEngine
             }
 
             _incidentStore?.MarkDismissed(incidentId, _clock.Now);
+            _idleEpisodeWriters.Remove(incidentId);
 
             if (_activeMatches.TryGetValue(incidentId, out var match))
             {
@@ -722,6 +789,9 @@ public sealed class DetectionEngine
                     signatureId: match.SignatureId);
                 if (incident is not null)
                 {
+                    // The named incident REPLACES the generic one for the same
+                    // episode: keep the idle-write naming across the swap.
+                    RecordIdleEpisodeWriter(incident.Id, topWriter, genericKind);
                     _activeMatches[incident.Id] = match;
                     _activeMatchList.Add(match);
                     raised.Add(incident);
@@ -734,6 +804,7 @@ public sealed class DetectionEngine
             var generic = RaiseIncident(genericId, genericKind, genericSubject, drive, topWriter, now);
             if (generic is not null)
             {
+                RecordIdleEpisodeWriter(generic.Id, topWriter, genericKind);
                 raised.Add(generic);
                 alerts.Add(new AnomalyAlert(generic));
             }
@@ -809,6 +880,20 @@ public sealed class DetectionEngine
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// Remember the writer of an OPEN idle-write episode (ticket #3 hand-check
+    /// fix) so <see cref="ComputeIdleWritersNow"/> keeps presenting it until
+    /// the episode is dismissed. Budget episodes are not idle-write episodes;
+    /// "Unknown" names nobody, so it is never recorded.
+    /// </summary>
+    private void RecordIdleEpisodeWriter(string incidentId, string topWriter, IncidentKind genericKind)
+    {
+        if (genericKind == IncidentKind.SustainedIdleWrite && topWriter != UnknownWriter)
+        {
+            _idleEpisodeWriters[incidentId] = topWriter;
+        }
     }
 
     private Incident? RaiseIncident(
