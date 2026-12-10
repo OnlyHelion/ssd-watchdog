@@ -19,10 +19,11 @@ namespace SsdWatchdog.Config;
 /// </summary>
 public static class ConfigFile
 {
-    /// <summary>The default config path (%LOCALAPPDATA%\SSD Watchdog\config.json).</summary>
+    /// <summary>The default config path (%LOCALAPPDATA%\SSD Watchdog\config.json,
+    /// or the SSD_WATCHDOG_DATA_DIR override's home - ticket #24's scratch
+    /// isolation for verification runs).</summary>
     public static string DefaultPath => System.IO.Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "SSD Watchdog",
+        AppDataDirectory.Get(),
         "config.json");
 
     /// <summary>
@@ -120,6 +121,61 @@ public static class ConfigFile
             // Unreadable, locked, denied, malformed - the choice does not
             // persist this time; the file (and the app) are untouched.
             Debug.WriteLine($"[ssd-watchdog] the view mode could not be persisted to '{path}': {ex.Message}");
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Persists the Deep-scan enable state (ticket #24) so the opt-in choice
+    /// survives restarts. ADDITIVE like <see cref="SaveViewMode"/>: the file's
+    /// JSON tree is patched in place - only the deepScan section is touched,
+    /// every other section and any unknown (future) key survives. A malformed
+    /// or locked file is NEVER overwritten (the file's standing rule): the save
+    /// degrades to false and the choice simply does not persist this time.
+    /// Returns whether the file now holds the state.
+    /// </summary>
+    public static bool SaveDeepScanEnabled(bool enabled, string? path = null)
+    {
+        path ??= DefaultPath;
+
+        try
+        {
+            Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path)!);
+
+            if (!File.Exists(path))
+            {
+                // First run: write the defaults with the chosen state made explicit.
+                File.WriteAllText(path, ConfigDocument.SerializeDefaults(deepScanEnabled: enabled));
+                return true;
+            }
+
+            var root = JsonNode.Parse(
+                File.ReadAllText(path),
+                documentOptions: new JsonDocumentOptions
+                {
+                    CommentHandling = JsonCommentHandling.Skip, // hand-edited files
+                    AllowTrailingCommas = true,
+                });
+
+            if (root is not JsonObject document)
+            {
+                // Not a JSON object document: leave it alone for the admin.
+                Debug.WriteLine($"[ssd-watchdog] config '{path}' is not a JSON object; the deep-scan state was not persisted.");
+                return false;
+            }
+
+            var deepScan = document["deepScan"] as JsonObject ?? new JsonObject();
+            document["deepScan"] = deepScan;
+            deepScan["enabled"] = enabled;
+
+            File.WriteAllText(path, document.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+            return true;
+        }
+        catch (Exception ex)
+        {
+            // Unreadable, locked, denied, malformed - the choice does not
+            // persist this time; the file (and the app) are untouched.
+            Debug.WriteLine($"[ssd-watchdog] the deep-scan state could not be persisted to '{path}': {ex.Message}");
             return false;
         }
     }

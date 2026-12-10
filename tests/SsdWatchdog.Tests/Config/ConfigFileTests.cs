@@ -429,4 +429,95 @@ public class ConfigFileTests : IDisposable
         Assert.Equal(before, File.ReadAllText(ConfigPath));
         Assert.Equal(ViewMode.Simple, ConfigFile.Load(ConfigPath).View.Mode); // defaults still load
     }
+
+    // ---------- deep scan section (ticket #24: the opt-in enable state) ----------
+
+    [Fact]
+    public void DeepScanDefaultsToOffAndIsMadeExplicitOnFirstRun()
+    {
+        // Deep scan is opt-in (spec: "off until enabled"): the default is off,
+        // and the admin sees the knob explicitly like every other default.
+        ConfigFile.Load(ConfigPath);
+
+        string json = File.ReadAllText(ConfigPath);
+        Assert.Contains("\"deepScan\"", json);
+        Assert.Contains("\"enabled\": false", json);
+
+        Assert.False(ConfigFile.Load(ConfigPath).DeepScan.Enabled);
+    }
+
+    [Fact]
+    public void MissingDeepScanSectionKeepsTheDefault()
+    {
+        // Additive like every other section: no deepScan key -> off.
+        WriteConfig("""
+        { "detection": { "idleRateMBPerSecond": 2 } }
+        """);
+
+        Assert.False(ConfigFile.Load(ConfigPath).DeepScan.Enabled);
+    }
+
+    [Fact]
+    public void DeepScanEnabledLoadsFromTheFile()
+    {
+        WriteConfig("""
+        { "deepScan": { "enabled": true } }
+        """);
+
+        Assert.True(ConfigFile.Load(ConfigPath).DeepScan.Enabled);
+    }
+
+    [Fact]
+    public void SaveDeepScanEnabledPatchesTheFileAdditivelyAndSurvivesRestart()
+    {
+        // A hand-edited file: non-default values, an unknown (future) key, comments.
+        WriteConfig("""
+        {
+          // the admin's tuned threshold
+          "detection": { "idleRateMBPerSecond": 2 },
+          "someFutureKey": { "enabled": true },
+          "view": { "mode": "simple" }
+        }
+        """);
+
+        // Enable: the app writes the opt-in state (the Enable flow's persist).
+        Assert.True(ConfigFile.SaveDeepScanEnabled(true, ConfigPath));
+
+        // ...the choice round-trips through the file...
+        Assert.True(ConfigFile.Load(ConfigPath).DeepScan.Enabled);
+
+        // ...and every other section/key survived the patch (additive only).
+        string json = File.ReadAllText(ConfigPath);
+        Assert.Contains("\"idleRateMBPerSecond\": 2", json);
+        Assert.Contains("\"mode\": \"simple\"", json);
+        Assert.Equal(2_000_000, ConfigFile.Load(ConfigPath).Detection.IdleWriteRateThresholdBytesPerSecond);
+
+        // Disable: switching back off works too.
+        Assert.True(ConfigFile.SaveDeepScanEnabled(false, ConfigPath));
+        Assert.False(ConfigFile.Load(ConfigPath).DeepScan.Enabled);
+    }
+
+    [Fact]
+    public void SaveDeepScanEnabledOnFirstRunWritesTheFileWithTheState()
+    {
+        Assert.False(File.Exists(ConfigPath));
+
+        Assert.True(ConfigFile.SaveDeepScanEnabled(true, ConfigPath));
+
+        Assert.True(ConfigFile.Load(ConfigPath).DeepScan.Enabled);
+    }
+
+    [Fact]
+    public void SaveDeepScanEnabledNeverOverwritesAMalformedFile()
+    {
+        // The broken file stays the admin's to fix (the file's standing rule);
+        // the save degrades to "not persisted" instead.
+        WriteConfig("{ this is not json");
+        string before = File.ReadAllText(ConfigPath);
+
+        Assert.False(ConfigFile.SaveDeepScanEnabled(true, ConfigPath));
+
+        Assert.Equal(before, File.ReadAllText(ConfigPath));
+        Assert.False(ConfigFile.Load(ConfigPath).DeepScan.Enabled); // defaults still load
+    }
 }
