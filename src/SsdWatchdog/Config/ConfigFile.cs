@@ -19,10 +19,11 @@ namespace SsdWatchdog.Config;
 /// </summary>
 public static class ConfigFile
 {
-    /// <summary>The default config path (%LOCALAPPDATA%\SSD Watchdog\config.json).</summary>
+    /// <summary>The default config path (%LOCALAPPDATA%\SSD Watchdog\config.json,
+    /// or the SSD_WATCHDOG_DATA_DIR override's home - ticket #24's scratch
+    /// isolation for verification runs).</summary>
     public static string DefaultPath => System.IO.Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "SSD Watchdog",
+        AppDataDirectory.Get(),
         "config.json");
 
     /// <summary>

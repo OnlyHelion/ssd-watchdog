@@ -91,12 +91,12 @@ public sealed class SqliteStore : IRollupStore, IIncidentStore, IDisposable
     /// The production location: %LOCALAPPDATA%\SSD Watchdog\ssd-watchdog.db -
     /// per-user (no elevation), non-roaming (a multi-MB database must not
     /// follow the user across machines), and the same folder as the config
-    /// file (ticket #7).
+    /// file (ticket #7). The SSD_WATCHDOG_DATA_DIR override redirects it for
+    /// verification runs (ticket #24's scratch isolation).
     /// </summary>
     public static string GetDefaultDatabasePath() =>
         Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "SSD Watchdog",
+            AppDataDirectory.Get(),
             "ssd-watchdog.db");
 
     // ---------- IRollupStore: rollups ----------
