@@ -191,10 +191,11 @@ public partial class MainWindow : Window
 
     /// <summary>
     /// Projects one snapshot onto both views: the Simple view's verdict
-    /// line, per-drive rows, named problems, early warnings, Self-footprint
-    /// footer, and the honest gathering notes; and the Advanced dashboard's
-    /// panels. The Simple view is never rebuilt from scratch on toggle - it
-    /// is simply re-shown with the latest figures.
+    /// line, per-drive rows, named problems, budget problems (ticket #27),
+    /// early warnings, Self-footprint footer, and the honest gathering
+    /// notes; and the Advanced dashboard's panels. The Simple view is never
+    /// rebuilt from scratch on toggle - it is simply re-shown with the latest
+    /// figures.
     /// </summary>
     public void UpdateFromResult(UiSnapshot snapshot)
     {
@@ -252,6 +253,14 @@ public partial class MainWindow : Window
             }
         }
 
+        // Budget problems (ticket #27): the engine's open daily-budget problems
+        // + its attribution projection place through the tested pure seam
+        // (SimpleViewData): with data the problem names the top drive and
+        // nests under that drive's row; without data it keeps today's copy
+        // plus the one-line Deep scan discovery hint in the residual panel.
+        SimpleViewBudgetProblems budgetProblems = SimpleViewData.BuildBudgetProblems(
+            snapshot.Timeline, snapshot.Attribution, drivesWithRows);
+
         DriveList.ItemsSource = result.DriveStatuses
             .OrderBy(s => s.Drive, StringComparer.OrdinalIgnoreCase)
             .Select(s =>
@@ -275,12 +284,22 @@ public partial class MainWindow : Window
                     SmartDeviceName = wear?.DeviceName ?? string.Empty,
                     SmartTypeHint = wear?.TypeHint,
                     Problems = problemsByDrive.GetValueOrDefault(s.Drive) ?? [],
+                    BudgetProblems = budgetProblems.NestedByDrive.GetValueOrDefault(s.Drive) ?? [],
                 };
             })
             .ToList();
 
         KnownProblemsList.ItemsSource = residualProblems;
         KnownProblemsPanel.Visibility = residualProblems.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+
+        // Budget problems without a drive row to nest under (ticket #27): the
+        // residual panel - today's copy + the discovery hint (or the drive
+        // mention when the data names a drive the rows do not carry). An
+        // honest fallback, never a silent drop.
+        BudgetProblemsList.ItemsSource = budgetProblems.Residual;
+        BudgetProblemsPanel.Visibility = budgetProblems.Residual.Count > 0
+            ? Visibility.Visible
+            : Visibility.Collapsed;
 
         // Early warnings (ticket #4): installed versions inside affected ranges.
         var exposures = result.Exposures

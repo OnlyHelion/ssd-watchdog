@@ -292,6 +292,48 @@
                                                     </DataTemplate>
                                                 </ItemsControl.ItemTemplate>
                                             </ItemsControl>
+
+                                            <!-- Budget problems on THIS drive (ticket #27): open
+                                                  daily-budget problems whose attribution names this
+                                                  drive as the top - the plain-language drive mention
+                                                  ("chrome wrote 14.2 GB, mostly to E:") plus, when
+                                                  there is no data, the one-line Deep scan discovery
+                                                  hint. Amber - a generic problem, never red (red stays
+                                                  reserved for signature-confirmed problems, ticket
+                                                  #4). Hidden when none. -->
+                                            <ItemsControl ItemsSource="{Binding BudgetProblems}" Margin="16,8,0,0">
+                                                <ItemsControl.Style>
+                                                    <Style TargetType="ItemsControl">
+                                                        <Setter Property="Visibility" Value="Collapsed" />
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding HasBudgetProblems}" Value="True">
+                                                                <Setter Property="Visibility" Value="Visible" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </ItemsControl.Style>
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <Border Background="{StaticResource CardBackgroundBrush}"
+                                                                BorderBrush="{StaticResource AmberBorderBrush}"
+                                                                BorderThickness="1" CornerRadius="10"
+                                                                Padding="12,10" Margin="0,0,0,8"
+                                                                AutomationProperties.Name="{Binding AutomationName}">
+                                                            <StackPanel>
+                                                                <TextBlock Text="{Binding Title}"
+                                                                           FontSize="13" FontWeight="SemiBold"
+                                                                           TextWrapping="Wrap"
+                                                                           Foreground="{StaticResource AmberBrush}" />
+                                                                <TextBlock Text="{Binding Hint}"
+                                                                           FontSize="12" Margin="0,4,0,0"
+                                                                           TextWrapping="Wrap"
+                                                                           Foreground="{StaticResource MutedTextBrush}"
+                                                                           Visibility="{Binding Hint, Converter={StaticResource StringToVisibilityConverter}}" />
+                                                            </StackPanel>
+                                                        </Border>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
                                         </StackPanel>
                                     </Grid>
                                 </Border>
@@ -337,6 +379,40 @@
                                                        FontSize="12.5" Margin="0,4,0,0"
                                                        TextWrapping="Wrap"
                                                        Foreground="{StaticResource MutedTextBrush}" />
+                                        </StackPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+
+                    <!-- Writing more than usual (ticket #27): open budget problems the drive rows
+                         cannot carry - no deep-scan drive to nest under (or a drive the row list
+                         does not carry). Today's copy plus the one-line Deep scan discovery hint,
+                         or the drive mention when the data names one. Amber = attention (red stays
+                         reserved for signature-confirmed problems). Hidden when none. -->
+                    <StackPanel x:Name="BudgetProblemsPanel" Visibility="Collapsed" Margin="0,8,0,0">
+                        <TextBlock Text="{x:Static loc:SimpleViewCopy.WritingMoreThanUsualHeader}"
+                                   FontSize="11" FontWeight="Bold" Margin="2,4"
+                                   Foreground="{StaticResource MutedTextBrush}" />
+                        <ItemsControl x:Name="BudgetProblemsList">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Background="{StaticResource CardBackgroundBrush}"
+                                            BorderBrush="{StaticResource AmberBorderBrush}"
+                                            BorderThickness="1" CornerRadius="12"
+                                            Padding="16,12" Margin="0,0,0,10"
+                                            AutomationProperties.Name="{Binding AutomationName}">
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding Title}"
+                                                       FontSize="13.5" FontWeight="SemiBold"
+                                                       TextWrapping="Wrap"
+                                                       Foreground="{StaticResource PrimaryTextBrush}" />
+                                            <TextBlock Text="{Binding Hint}"
+                                                       FontSize="12.5" Margin="0,4,0,0"
+                                                       TextWrapping="Wrap"
+                                                       Foreground="{StaticResource MutedTextBrush}"
+                                                       Visibility="{Binding Hint, Converter={StaticResource StringToVisibilityConverter}}" />
                                         </StackPanel>
                                     </Border>
                                 </DataTemplate>
