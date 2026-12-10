@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>social preview - real UI, fictional data</title>
+<style>
+  html, body { margin: 0; padding: 0; width: 1280px; height: 640px; overflow: hidden; position: relative; background: #0D1117; }
+  img { position: absolute; left: 0; top: 0; }
+  .patch { position: absolute; background: #161B22; }
+  .patchstrip { position: absolute; background: rgb(18, 34, 29); }
+  .new { position: absolute; font-family: "Segoe UI", "Segoe UI Variable", sans-serif; font-size: 13px; font-weight: 600; color: #E6EDF3; white-space: nowrap; }
+  .newstrip { position: absolute; font-family: "Segoe UI", "Segoe UI Variable", sans-serif; font-size: 12px; font-weight: 400; color: #ADBAC7; white-space: nowrap; }
+</style>
+</head>
+<body>
+  <img src="crop.png">
+
+  <!-- WRITING NOW writer list (strip tint bg) -->
+  <div class="patchstrip" style="left:236px; top:76px; width:622px; height:24px;"></div>
+  <div class="newstrip" style="left:240px; top:79px;">CloudSync.exe 5.3 MB/s &nbsp;&middot;&nbsp; GameUpdater.exe 4.1 MB/s &nbsp;&middot;&nbsp; PhotoIndexer.exe 1.0 MB/s &nbsp;&middot;&nbsp; BackupRunner.exe 0.1 MB/s</div>
+
+  <!-- row 1 model names -->
+  <div class="patch" style="left:58px; top:147px; width:182px; height:24px;"></div>
+  <div class="new" style="left:60px; top:150px;">Aurora X1 NVMe 1TB</div>
+
+  <div class="patch" style="left:368px; top:147px; width:150px; height:24px;"></div>
+  <div class="new" style="left:370px; top:150px;">Ironvault 2TB HDD</div>
+
+  <div class="patch" style="left:678px; top:147px; width:170px; height:24px;"></div>
+  <div class="new" style="left:680px; top:150px;">Thunderhold 4TB HDD</div>
+
+  <div class="patch" style="left:992px; top:147px; width:196px; height:24px;"></div>
+  <div class="new" style="left:994px; top:150px;">Zephyr 500GB SATA</div>
+
+  <!-- row 2 model names -->
+  <div class="patch" style="left:58px; top:409px; width:204px; height:24px;"></div>
+  <div class="new" style="left:60px; top:412px;">Borealis 250GB SATA</div>
+
+  <div class="patch" style="left:372px; top:409px; width:200px; height:24px;"></div>
+  <div class="new" style="left:374px; top:412px;">Nimbus 2TB NVMe</div>
+</body>
+</html>
