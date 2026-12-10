@@ -112,7 +112,7 @@ public sealed class AdvancedViewData
             NamedDevices = BuildNamedDevices(snapshot, smartEnableInProgress),
             Writers = BuildWriters(snapshot, leaderboardScale),
             LeaderboardScaleGbPerDay = leaderboardScale,
-            Incidents = BuildTimeline(snapshot.Timeline, softwareNoteFor),
+            Incidents = BuildTimeline(snapshot.Timeline, softwareNoteFor, snapshot.Attribution),
             Exposures = BuildExposures(snapshot.Result.Exposures),
             SelfFootprint = BuildSelfFootprint(snapshot),
         };

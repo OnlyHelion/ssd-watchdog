@@ -42,6 +42,13 @@ public partial class AdvancedDashboard : UserControl
     private Func<string?, string?> _softwareNoteFor = _ => null;
     private Func<string, bool> _smartEnableInProgress = _ => false;
 
+    /// <summary>
+    /// The last snapshot's attribution projection (ticket #25): the timeline
+    /// rows' budget detail reads it; the dismissal refresh (which does not
+    /// carry a fresh snapshot) reuses it - at most one monitor tick stale.
+    /// </summary>
+    private IReadOnlyList<ProcessAttribution> _lastAttribution = [];
+
     public AdvancedDashboard()
     {
         InitializeComponent();
@@ -108,7 +115,9 @@ public partial class AdvancedDashboard : UserControl
         BarScaleNote.Text = AdvancedViewCopy.LeaderboardBarScaleNote(data.LeaderboardScaleGbPerDay);
         BarScaleNote.Visibility = data.Writers.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
 
-        // Incident timeline (newest first).
+        // Incident timeline (newest first). The attribution projection
+        // (ticket #25) rides the snapshot: the budget rows' detail reads it.
+        _lastAttribution = snapshot.Attribution;
         UpdateTimeline(snapshot.Timeline);
 
         // Exposure scan table.
@@ -130,11 +139,13 @@ public partial class AdvancedDashboard : UserControl
     /// <summary>
     /// Refreshes the timeline rows from fresh episodes - used for the
     /// immediate refresh after a dismissal (the store's mark is synchronous;
-    /// the next tick's snapshot would show it anyway).
+    /// the next tick's snapshot would show it anyway). The attribution
+    /// projection (ticket #25) is the last snapshot's: the dismissal refresh
+    /// does not carry one, and one monitor tick of staleness is invisible.
     /// </summary>
     public void UpdateTimeline(IReadOnlyList<IncidentEpisode> timeline)
     {
-        var rows = AdvancedViewData.BuildTimeline(timeline, _softwareNoteFor);
+        var rows = AdvancedViewData.BuildTimeline(timeline, _softwareNoteFor, _lastAttribution);
         IncidentsList.ItemsSource = rows;
         NoIncidentsNote.Visibility = rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
