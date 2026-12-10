@@ -106,6 +106,15 @@ public interface IRollupStore
     /// </summary>
     IReadOnlyDictionary<string, long> GetDriveDayTotals(long dayUtc);
 
+    /// <summary>
+    /// Stored process-minute rows at or after the given minute bucket (empty
+    /// when nothing is stored). Read at startup to seed the engine's rolling
+    /// 24 h budget window so a mid-day restart continues the day's figures -
+    /// the leaderboard and the daily-budget rule - instead of resetting them
+    /// to zero: the same seeding precedent as <see cref="GetDriveDayTotals"/>.
+    /// </summary>
+    IReadOnlyList<ProcessMinuteRollup> GetProcessMinutes(long sinceMinuteUtc);
+
     /// <summary>Stored self-footprint total for one local day (null when not stored).</summary>
     long? GetSelfFootprintDay(long dayStartUtcEpochSeconds);
 
