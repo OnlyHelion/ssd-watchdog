@@ -101,14 +101,20 @@
             </DrawingImage.Drawing>
         </DrawingImage>
 
-        <!-- Ghost toggle button used in the Simple view header (Advanced toggle). -->
+        <!-- Ghost button (prototype S2 .sm-btn.ghost): the app's quiet
+             action family - transparent fill, subtle-border outline at the
+             button radius (8, same as the back-bar button), muted text; hover
+             lights the accent blue outline/text over a faint blue tint.
+             Hand-check r1: the old fully-rounded outline pill read as a
+             different design language next to the cards and chips. -->
         <Style x:Key="GhostToggleStyle" TargetType="Button">
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="Foreground" Value="{StaticResource MutedTextBrush}" />
-            <Setter Property="BorderBrush" Value="{StaticResource CardBorderBrush}" />
+            <Setter Property="BorderBrush" Value="{StaticResource SubtleBorderBrush}" />
             <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="Padding" Value="12,6" />
-            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="Padding" Value="16,8" />
+            <Setter Property="FontSize" Value="13.5" />
+            <Setter Property="FontWeight" Value="SemiBold" />
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="Template">
                 <Setter.Value>
@@ -116,14 +122,15 @@
                         <Border Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="999"
+                                CornerRadius="8"
                                 Padding="{TemplateBinding Padding}">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter Property="Foreground" Value="{StaticResource PrimaryTextBrush}" />
-                                <Setter Property="BorderBrush" Value="#58A6FF" />
+                                <Setter Property="Background" Value="#1458A6FF" />
+                                <Setter Property="Foreground" Value="{StaticResource AccentBlueLightBrush}" />
+                                <Setter Property="BorderBrush" Value="{StaticResource AccentBlueBrush}" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
