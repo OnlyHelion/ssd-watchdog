@@ -221,14 +221,26 @@
             </Setter>
         </Style>
 
-        <!-- Dark ScrollBar (the dashboard scrolls; WPF's default Aero2
-             chrome is light - every surface the Advanced view shows needs an
-             explicit dark style or it leaks). Track = page background, thumb
-             = border grey, hover = subtle border grey. No arrow buttons (the
-             wheel/drag/thumb carry it - the prototype's page scroll too). -->
+        <!-- Dark ScrollBar (the views scroll; WPF's default Aero2 chrome is
+             light - every surface the views show needs an explicit dark style
+             or it leaks). Hand-check r4 (ticket #2): the bar is the modern
+             overlay treatment - an 8 px strip with a TRANSPARENT track and a
+             thin rounded semi-transparent thumb (the GreyLight token hue at
+             65 % alpha, brightening to 80 % on hover/drag). It floats over
+             the content's right edge via OverlayScrollViewerStyle instead of
+             reserving a layout column, so the right margin never reads
+             larger than the left. No arrow buttons (the wheel/drag/thumb
+             carry it - the prototype's page scroll too). MinWidth/MinHeight
+             are zeroed on purpose: the Aero2 theme style floors the bar at
+             the system scrollbar width (17 px), and theme-style setters
+             survive for properties an implicit style does not set - without
+             these the Width/Height below would never take. -->
+        <SolidColorBrush x:Key="ScrollBarThumbBrush" Color="#A6ADBAC7" />
+        <SolidColorBrush x:Key="ScrollBarThumbHoverBrush" Color="#CCADBAC7" />
         <Style TargetType="{x:Type ScrollBar}">
-            <Setter Property="Width" Value="12" />
-            <Setter Property="Background" Value="{StaticResource WindowBackgroundBrush}" />
+            <Setter Property="Width" Value="8" />
+            <Setter Property="MinWidth" Value="0" />
+            <Setter Property="Background" Value="Transparent" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="{x:Type ScrollBar}">
@@ -239,15 +251,15 @@
                                         <Thumb.Template>
                                             <ControlTemplate TargetType="{x:Type Thumb}">
                                                 <Border x:Name="ThumbBorder"
-                                                        Background="{StaticResource CardBorderBrush}"
-                                                        CornerRadius="6"
-                                                        Margin="2,0" />
+                                                        Background="{StaticResource ScrollBarThumbBrush}"
+                                                        CornerRadius="3"
+                                                        Margin="1,1" />
                                                 <ControlTemplate.Triggers>
                                                     <Trigger Property="IsMouseOver" Value="True">
-                                                        <Setter TargetName="ThumbBorder" Property="Background" Value="{StaticResource SubtleBorderBrush}" />
+                                                        <Setter TargetName="ThumbBorder" Property="Background" Value="{StaticResource ScrollBarThumbHoverBrush}" />
                                                     </Trigger>
                                                     <Trigger Property="IsDragging" Value="True">
-                                                        <Setter TargetName="ThumbBorder" Property="Background" Value="{StaticResource SubtleBorderBrush}" />
+                                                        <Setter TargetName="ThumbBorder" Property="Background" Value="{StaticResource ScrollBarThumbHoverBrush}" />
                                                     </Trigger>
                                                 </ControlTemplate.Triggers>
                                             </ControlTemplate>
@@ -262,9 +274,62 @@
             <Style.Triggers>
                 <Trigger Property="Orientation" Value="Horizontal">
                     <Setter Property="Width" Value="Auto" />
-                    <Setter Property="Height" Value="12" />
+                    <Setter Property="MinWidth" Value="0" />
+                    <Setter Property="Height" Value="8" />
+                    <Setter Property="MinHeight" Value="0" />
                 </Trigger>
             </Style.Triggers>
+        </Style>
+
+        <!-- Overlay ScrollViewer (hand-check r4, ticket #2): the ONE shared
+             treatment for both views' scrolling columns. Parts and bindings
+             mirror the framework's own default template
+             (ScrollViewer.CreateDefaultControlTemplate): PART_ScrollContent-
+             Presenter carries Padding (as margin), Content, ContentTemplate
+             and CanContentScroll; the bars carry Minimum/Maximum/ViewportSize
+             plus a one-way Value binding on the viewer's offsets and the
+             computed visibility. The single change: the vertical bar shares
+             the content's cell, right-aligned, instead of sitting in an Auto
+             column that eats width - so the content column spans the FULL
+             symmetric inset (the shell margins are the only horizontal
+             spacing, identical in both views) and the thin semi-transparent
+             thumb floats over the content's right edge while scrolling. -->
+        <Style x:Key="OverlayScrollViewerStyle" TargetType="{x:Type ScrollViewer}">
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="{x:Type ScrollViewer}">
+                        <Grid Background="{TemplateBinding Background}">
+                            <ScrollContentPresenter x:Name="PART_ScrollContentPresenter"
+                                                    Margin="{TemplateBinding Padding}"
+                                                    Content="{TemplateBinding Content}"
+                                                    ContentTemplate="{TemplateBinding ContentTemplate}"
+                                                    CanContentScroll="{TemplateBinding CanContentScroll}" />
+                            <ScrollBar x:Name="PART_VerticalScrollBar"
+                                       Orientation="Vertical"
+                                       HorizontalAlignment="Right"
+                                       VerticalAlignment="Stretch"
+                                       Minimum="0"
+                                       Maximum="{TemplateBinding ScrollableHeight}"
+                                       ViewportSize="{TemplateBinding ViewportHeight}"
+                                       Value="{Binding VerticalOffset, Mode=OneWay, RelativeSource={RelativeSource TemplatedParent}}"
+                                       Visibility="{TemplateBinding ComputedVerticalScrollBarVisibility}"
+                                       Cursor="Arrow"
+                                       AutomationProperties.AutomationId="VerticalScrollBar" />
+                            <ScrollBar x:Name="PART_HorizontalScrollBar"
+                                       Orientation="Horizontal"
+                                       HorizontalAlignment="Stretch"
+                                       VerticalAlignment="Bottom"
+                                       Minimum="0"
+                                       Maximum="{TemplateBinding ScrollableWidth}"
+                                       ViewportSize="{TemplateBinding ViewportWidth}"
+                                       Value="{Binding HorizontalOffset, Mode=OneWay, RelativeSource={RelativeSource TemplatedParent}}"
+                                       Visibility="{TemplateBinding ComputedHorizontalScrollBarVisibility}"
+                                       Cursor="Arrow"
+                                       AutomationProperties.AutomationId="HorizontalScrollBar" />
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
         </Style>
     </Application.Resources>
 </Application>
