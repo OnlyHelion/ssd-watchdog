@@ -1,6 +1,7 @@
 using SsdWatchdog;
 using SsdWatchdog.Detection;
 using SsdWatchdog.Monitoring;
+using SsdWatchdog.Persistence;
 using SsdWatchdog.Smart;
 using Xunit;
 
@@ -19,9 +20,11 @@ public class AdvancedViewDataTests
         LiveWritesSnapshot live,
         IReadOnlyList<ProcessWriteTotal> totals,
         IReadOnlyList<DeviceWearReport>? deviceWearReports = null,
-        IReadOnlyList<string>? idleWritersNow = null) =>
+        IReadOnlyList<string>? idleWritersNow = null,
+        IReadOnlyList<DriveDayRollup>? driveDays = null,
+        IReadOnlyList<DriveStatus>? driveStatuses = null) =>
         new(
-            new DetectionResult(DateTimeOffset.UtcNow, [], [], [])
+            new DetectionResult(DateTimeOffset.UtcNow, [], [], driveStatuses ?? [])
             {
                 // The engine's idle-writer truth (ticket #3 hand-check fix):
                 // the amber presentation rides on this set, never on "any
@@ -33,7 +36,7 @@ public class AdvancedViewDataTests
             live,
             totals,
             [],
-            [],
+            driveDays ?? [],
             [],
             deviceWearReports ?? []);
 
@@ -263,5 +266,101 @@ public class AdvancedViewDataTests
         var card = Assert.Single(data.NamedDevices);
         Assert.Equal("No wear figures reported for this drive.", card.NoteText);
         Assert.Equal("Health: Passed", card.FactsLine);
+    }
+
+    // ---------- leaderboard bar scale (hand-check round 1) ----------
+
+    [Fact]
+    public void ATinyTopWriterDoesNotPaintAFullBar()
+    {
+        // Hand-check round 1: when every writer is under 0.05 GB/day the top
+        // writer's figure rounds to 0.0 while its bar still filled the whole
+        // track. The scale now floors at 1 GB/day (the card's scale note
+        // documents it), so a 0.0 GB/day row can never show a full-width bar.
+        var data = AdvancedViewData.Build(
+            Snapshot(NoLive, [new ProcessWriteTotal("chrome", 40_000_000)]),
+            _ => null);
+
+        var row = Assert.Single(data.Writers);
+        Assert.Equal("0.0", row.GbPerDayText);
+        Assert.Equal(1.0, data.LeaderboardScaleGbPerDay, precision: 10);
+        Assert.InRange(row.BarFraction, 0.0, 0.05); // 40 MB on a 1 GB scale
+    }
+
+    [Fact]
+    public void TheBarScaleIsTheTopWriterOnceItIsMeaningful()
+    {
+        var data = AdvancedViewData.Build(
+            Snapshot(NoLive,
+                [
+                    new ProcessWriteTotal("chrome", 2_500_000_000),
+                    new ProcessWriteTotal("msedge#23", 1_250_000_000),
+                ]),
+            _ => null);
+
+        Assert.Equal(2.5, data.LeaderboardScaleGbPerDay, precision: 10);
+        Assert.Equal(1.0, data.Writers[0].BarFraction, precision: 10);
+        Assert.Equal(0.5, data.Writers[1].BarFraction, precision: 10);
+    }
+
+    // ---------- drive-card sparkline (hand-check round 1: honest empty state) ----------
+
+    /// <summary>The UTC epoch-day index the projection uses for "today".</summary>
+    private static long TodayUtc =>
+        (DateTimeOffset.UtcNow.UtcDateTime.Date - DateTime.UnixEpoch).Days;
+
+    private static IReadOnlyList<DriveStatus> OneDrive(string drive) =>
+        [new DriveStatus(drive, DriveState.Healthy, 0, [])];
+
+    [Fact]
+    public void OneCompleteDayIsNotASparklineYet()
+    {
+        // Hand-check round 1: the E: card showed a two-point fragment - a line
+        // running down to a lone dot - on a drive without real history. One
+        // complete day is not a series: the card says so honestly instead.
+        var data = AdvancedViewData.Build(
+            Snapshot(NoLive, [],
+                driveStatuses: OneDrive("E:"),
+                driveDays: [new DriveDayRollup(TodayUtc - 1, "E:", 500_000_000_000)]),
+            _ => null);
+
+        var card = Assert.Single(data.DriveCards);
+        Assert.False(card.HasSparkline);
+        Assert.Equal("No sparkline yet - it needs two full days of history.", card.SparklineEmptyNote);
+        Assert.True(card.HasTodayRate); // today's honest figure still shows
+    }
+
+    [Fact]
+    public void TwoCompleteDaysDrawTheSparkline()
+    {
+        var data = AdvancedViewData.Build(
+            Snapshot(NoLive, [],
+                driveStatuses: OneDrive("C:"),
+                driveDays:
+                [
+                    new DriveDayRollup(TodayUtc - 2, "C:", 100_000_000_000),
+                    new DriveDayRollup(TodayUtc - 1, "C:", 200_000_000_000),
+                ]),
+            _ => null);
+
+        var card = Assert.Single(data.DriveCards);
+        Assert.True(card.HasSparkline);
+        Assert.Null(card.SparklineEmptyNote);
+        Assert.Equal(3, card.SparklinePoints.Count); // two complete days + today
+    }
+
+    [Fact]
+    public void ADriveWithoutAnyHistoryHasNoSparkRowAtAll()
+    {
+        // No drive-day rows at all: the sparkrow stays hidden entirely (the
+        // existing honest omission), not even the pending note.
+        var data = AdvancedViewData.Build(
+            Snapshot(NoLive, [], driveStatuses: OneDrive("E:"), driveDays: []),
+            _ => null);
+
+        var card = Assert.Single(data.DriveCards);
+        Assert.False(card.HasTodayRate);
+        Assert.False(card.HasSparkline);
+        Assert.Null(card.SparklineEmptyNote);
     }
 }
