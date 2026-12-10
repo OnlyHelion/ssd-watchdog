@@ -234,14 +234,16 @@ public partial class MainWindow : Window
         bool advanced = mode == ViewMode.Advanced;
 
         // Simple-view chrome hides in the Advanced view: the dashboard
-        // carries its own backbar, header, and Self-footprint panel.
+        // carries its own backbar, header, and Self-footprint panel. The
+        // scrolling column hides as one (hand-check r1: the verdict, rows
+        // and footer are a single scrollable surface now).
         HeaderView.Visibility = advanced ? Visibility.Collapsed : Visibility.Visible;
-        VerdictCard.Visibility = advanced ? Visibility.Collapsed : Visibility.Visible;
-        UpdateNoticePanel.Visibility = advanced || !_updateNoticeShown ? Visibility.Collapsed : Visibility.Visible;
-        FooterPanel.Visibility = advanced ? Visibility.Collapsed : Visibility.Visible;
-
-        SimplePanel.Visibility = advanced ? Visibility.Collapsed : Visibility.Visible;
+        SimpleScroll.Visibility = advanced ? Visibility.Collapsed : Visibility.Visible;
         AdvancedDashboardHost.Visibility = advanced ? Visibility.Visible : Visibility.Collapsed;
+
+        // The notice belongs to the Simple view's chrome; in the Advanced
+        // view it waits until the round trip back.
+        UpdateNoticePanel.Visibility = advanced || !_updateNoticeShown ? Visibility.Collapsed : Visibility.Visible;
 
         // The round trip returns to the SAME Simple view: both panels are
         // fed every tick, so re-showing needs no rebuild - but refresh the
@@ -303,7 +305,7 @@ public partial class MainWindow : Window
 
     private void ApplyUpdateNoticeVisibility()
     {
-        bool simpleViewShown = SimplePanel.Visibility == Visibility.Visible;
+        bool simpleViewShown = SimpleScroll.Visibility == Visibility.Visible;
         UpdateNoticePanel.Visibility =
             _updateNoticeShown && simpleViewShown ? Visibility.Visible : Visibility.Collapsed;
     }
