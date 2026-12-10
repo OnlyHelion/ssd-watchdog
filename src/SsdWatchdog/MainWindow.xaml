@@ -18,20 +18,23 @@
         persisted across restarts via the config file's view section. Both
         panels are fed by every DetectionResult, so the round trip returns to
         the SAME Simple view - nothing is rebuilt from scratch on toggle.
+        The Simple column (verdict card, notice, drive rows, footer) scrolls
+        as one ScrollViewer under the pinned header: with six drives the
+        content overflows a compact window and every row stays reachable
+        (hand-check r1). The Advanced dashboard carries its own ScrollViewer,
+        so the two never nest.
         Semantic colours: green = healthy, amber = anomaly (red is reserved
         for signature-confirmed problems, ticket #4).
     -->
     <Grid Margin="28,24,28,20">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
-            <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
         <!-- Header: brand + Advanced toggle (Simple view only - the
-             Advanced dashboard carries its own backbar). -->
+             Advanced dashboard carries its own backbar). Pinned above the
+             scrolling column so the way out is always on screen. -->
         <Grid x:Name="HeaderView" Grid.Row="0" Margin="0,0,0,16">
             <StackPanel HorizontalAlignment="Left">
                 <TextBlock Text="{x:Static loc:SimpleViewPlaceholder.BrandName}"
@@ -50,274 +53,290 @@
                     Click="AdvancedToggleButton_Click" />
         </Grid>
 
-        <!-- Verdict card: status dot + one-line verdict (updated live) -->
-        <Border x:Name="VerdictCard" Grid.Row="1"
-                Background="{StaticResource CardBackgroundBrush}"
-                BorderBrush="{StaticResource CardBorderBrush}"
-                BorderThickness="1" CornerRadius="12"
-                Padding="16,14" Margin="0,0,0,12">
-            <StackPanel Orientation="Horizontal">
-                <Ellipse x:Name="VerdictDot" Width="12" Height="12"
-                         Fill="{StaticResource HealthyBrush}"
-                         VerticalAlignment="Center" />
-                <TextBlock x:Name="VerdictText"
-                           Text="{x:Static loc:SimpleViewCopy.AllClearVerdict}"
-                           FontSize="14.5" FontWeight="Bold"
-                           Margin="10,0,0,0" VerticalAlignment="Center" />
-            </StackPanel>
-        </Border>
+        <!-- Simple view body: one scrolling column. The verdict card, the
+             update notice, the drive rows / problem rows and the footer all
+             live inside, so nothing is ever out of reach at any window size. -->
+        <ScrollViewer x:Name="SimpleScroll" Grid.Row="1"
+                      VerticalScrollBarVisibility="Auto"
+                      HorizontalScrollBarVisibility="Disabled">
+            <StackPanel x:Name="SimpleContent" VerticalAlignment="Top">
 
-        <!-- Update notice (ticket 9): visible only when a newer release was found,
-             or when the user checked for updates explicitly and is up to date.
-             Silent otherwise - the release check never nags. -->
-        <Border x:Name="UpdateNoticePanel" Grid.Row="2"
-                Visibility="Collapsed"
-                Background="{StaticResource CardBackgroundBrush}"
-                BorderBrush="{StaticResource CardBorderBrush}"
-                BorderThickness="1" CornerRadius="12"
-                Padding="16,12" Margin="0,0,0,12">
-            <StackPanel Orientation="Horizontal">
-                <TextBlock x:Name="UpdateNoticeText"
-                           TextWrapping="Wrap" VerticalAlignment="Center" />
-                <Button x:Name="UpdateNoticeButton"
-                        Content="{x:Static upd:UpdateCopy.ViewReleaseButton}"
-                        Style="{StaticResource GhostToggleStyle}"
-                        Margin="12,0,0,0" VerticalAlignment="Center"
-                        Click="UpdateNoticeButton_Click" />
-            </StackPanel>
-        </Border>
+                <!-- Verdict card: status dot + one-line verdict (updated live) -->
+                <Border x:Name="VerdictCard"
+                        Background="{StaticResource CardBackgroundBrush}"
+                        BorderBrush="{StaticResource CardBorderBrush}"
+                        BorderThickness="1" CornerRadius="12"
+                        Padding="16,14" Margin="0,0,0,12">
+                    <StackPanel Orientation="Horizontal">
+                        <Ellipse x:Name="VerdictDot" Width="12" Height="12"
+                                 Fill="{StaticResource HealthyBrush}"
+                                 VerticalAlignment="Center" />
+                        <TextBlock x:Name="VerdictText"
+                                   Text="{x:Static loc:SimpleViewCopy.AllClearVerdict}"
+                                   FontSize="14.5" FontWeight="Bold"
+                                   Margin="10,0,0,0" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Border>
 
-        <!-- Content: the Simple panel (drive rows) and the Advanced
-             dashboard (ticket #8) share this cell; exactly one is visible.
-             Both are fed by every result, so toggling never rebuilds the
-             Simple view's state. -->
-        <Grid Grid.Row="3">
-            <StackPanel x:Name="SimplePanel" VerticalAlignment="Top">
-                <ItemsControl x:Name="DriveList">
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate>
-                            <Border Background="{StaticResource CardBackgroundBrush}"
-                                    BorderThickness="1" CornerRadius="12"
-                                    Padding="16,14" Margin="0,0,0,10"
-                                    AutomationProperties.Name="{Binding AutomationName}">
-                                <Border.Style>
-                                    <Style TargetType="Border">
-                                        <Setter Property="BorderBrush" Value="{StaticResource CardBorderBrush}" />
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding IsProblem}" Value="True">
-                                                <Setter Property="BorderBrush" Value="{StaticResource AmberBorderBrush}" />
-                                            </DataTrigger>
-                                            <DataTrigger Binding="{Binding IsKnownProblem}" Value="True">
-                                                <Setter Property="BorderBrush" Value="{StaticResource ProblemBorderBrush}" />
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </Border.Style>
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto" />
-                                        <ColumnDefinition Width="*" />
-                                    </Grid.ColumnDefinitions>
-                                    <Ellipse Grid.Column="0" Width="12" Height="12"
-                                             VerticalAlignment="Top" Margin="0,5,12,0">
-                                        <Ellipse.Style>
-                                            <Style TargetType="Ellipse">
-                                                <Setter Property="Fill" Value="{StaticResource HealthyBrush}" />
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding IsProblem}" Value="True">
-                                                        <Setter Property="Fill" Value="{StaticResource AmberBrush}" />
-                                                    </DataTrigger>
-                                                    <DataTrigger Binding="{Binding IsKnownProblem}" Value="True">
-                                                        <Setter Property="Fill" Value="{StaticResource ProblemBrush}" />
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </Ellipse.Style>
-                                    </Ellipse>
-                                    <StackPanel Grid.Column="1">
-                                        <StackPanel Orientation="Horizontal">
-                                            <TextBlock Text="{Binding Drive}"
-                                                       FontSize="14.5" FontWeight="Bold" />
-                                            <TextBlock Text="{Binding StatusText}"
-                                                       FontSize="12" FontWeight="Bold"
-                                                       Margin="12,0,0,0" VerticalAlignment="Center">
+                <!-- Update notice (ticket 9): visible only when a newer release was found,
+                     or when the user checked for updates explicitly and is up to date.
+                     Silent otherwise - the release check never nags. -->
+                <Border x:Name="UpdateNoticePanel"
+                        Visibility="Collapsed"
+                        Background="{StaticResource CardBackgroundBrush}"
+                        BorderBrush="{StaticResource CardBorderBrush}"
+                        BorderThickness="1" CornerRadius="12"
+                        Padding="16,12" Margin="0,0,0,12">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock x:Name="UpdateNoticeText"
+                                   TextWrapping="Wrap" VerticalAlignment="Center" />
+                        <Button x:Name="UpdateNoticeButton"
+                                Content="{x:Static upd:UpdateCopy.ViewReleaseButton}"
+                                Style="{StaticResource GhostToggleStyle}"
+                                Margin="12,0,0,0" VerticalAlignment="Center"
+                                Click="UpdateNoticeButton_Click" />
+                    </StackPanel>
+                </Border>
+
+                <!-- The drive rows and the problem panels: exactly the Simple
+                     panel; it shares the scrolling column with the footer. -->
+                <StackPanel x:Name="SimplePanel">
+                    <ItemsControl x:Name="DriveList">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Background="{StaticResource CardBackgroundBrush}"
+                                        BorderThickness="1" CornerRadius="12"
+                                        Padding="16,14" Margin="0,0,0,10"
+                                        AutomationProperties.Name="{Binding AutomationName}">
+                                    <Border.Style>
+                                        <Style TargetType="Border">
+                                            <Setter Property="BorderBrush" Value="{StaticResource CardBorderBrush}" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsProblem}" Value="True">
+                                                    <Setter Property="BorderBrush" Value="{StaticResource AmberBorderBrush}" />
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding IsKnownProblem}" Value="True">
+                                                    <Setter Property="BorderBrush" Value="{StaticResource ProblemBorderBrush}" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Border.Style>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Ellipse Grid.Column="0" Width="12" Height="12"
+                                                 VerticalAlignment="Top" Margin="0,5,12,0">
+                                            <Ellipse.Style>
+                                                <Style TargetType="Ellipse">
+                                                    <Setter Property="Fill" Value="{StaticResource HealthyBrush}" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsProblem}" Value="True">
+                                                            <Setter Property="Fill" Value="{StaticResource AmberBrush}" />
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding IsKnownProblem}" Value="True">
+                                                            <Setter Property="Fill" Value="{StaticResource ProblemBrush}" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Ellipse.Style>
+                                        </Ellipse>
+                                        <StackPanel Grid.Column="1">
+                                            <StackPanel Orientation="Horizontal">
+                                                <!-- Drive letter in the accent blue: the
+                                                     app's letter colour everywhere else
+                                                     (prototype S2/A1), so the Simple rows
+                                                     read as one family with the rest. -->
+                                                <TextBlock Text="{Binding Drive}"
+                                                           FontSize="14.5" FontWeight="Bold"
+                                                           Foreground="{StaticResource AccentBlueBrush}" />
+                                                <TextBlock Text="{Binding StatusText}"
+                                                           FontSize="12" FontWeight="Bold"
+                                                           Margin="12,0,0,0" VerticalAlignment="Center">
+                                                    <TextBlock.Style>
+                                                        <Style TargetType="TextBlock">
+                                                            <Setter Property="Foreground" Value="{StaticResource HealthyBrush}" />
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding IsProblem}" Value="True">
+                                                                    <Setter Property="Foreground" Value="{StaticResource AmberBrush}" />
+                                                                </DataTrigger>
+                                                                <DataTrigger Binding="{Binding IsKnownProblem}" Value="True">
+                                                                    <Setter Property="Foreground" Value="{StaticResource ProblemBrush}" />
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBlock.Style>
+                                                </TextBlock>
+                                            </StackPanel>
+                                            <TextBlock Text="{Binding Headline}"
+                                                       FontSize="12.5" Margin="0,4,0,0"
+                                                       TextWrapping="Wrap"
+                                                       Foreground="{StaticResource MutedTextBrush}" />
+                                            <!-- Wear line (ticket #5): plain-language drive-health
+                                                  sentence; hidden until the first SMART sample has
+                                                  something honest to say. -->
+                                            <TextBlock Text="{Binding WearSentence}"
+                                                       FontSize="12.5" Margin="0,2,0,0"
+                                                       TextWrapping="Wrap"
+                                                       Foreground="{StaticResource MutedTextBrush}">
                                                 <TextBlock.Style>
                                                     <Style TargetType="TextBlock">
-                                                        <Setter Property="Foreground" Value="{StaticResource HealthyBrush}" />
+                                                        <Setter Property="Visibility" Value="Collapsed" />
                                                         <Style.Triggers>
-                                                            <DataTrigger Binding="{Binding IsProblem}" Value="True">
-                                                                <Setter Property="Foreground" Value="{StaticResource AmberBrush}" />
-                                                            </DataTrigger>
-                                                            <DataTrigger Binding="{Binding IsKnownProblem}" Value="True">
-                                                                <Setter Property="Foreground" Value="{StaticResource ProblemBrush}" />
+                                                            <DataTrigger Binding="{Binding HasWearLine}" Value="True">
+                                                                <Setter Property="Visibility" Value="Visible" />
                                                             </DataTrigger>
                                                         </Style.Triggers>
                                                     </Style>
                                                 </TextBlock.Style>
                                             </TextBlock>
+
+                                            <!-- Named problems on THIS drive (code-review
+                                                 finding 5): nested under the row - red title
+                                                 + the one fix action, indented to read as
+                                                 part of the drive. Hidden when none. -->
+                                            <ItemsControl ItemsSource="{Binding Problems}" Margin="16,8,0,0">
+                                                <ItemsControl.Style>
+                                                    <Style TargetType="ItemsControl">
+                                                        <Setter Property="Visibility" Value="Collapsed" />
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding HasProblems}" Value="True">
+                                                                <Setter Property="Visibility" Value="Visible" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </ItemsControl.Style>
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <Border Background="{StaticResource CardBackgroundBrush}"
+                                                                BorderBrush="{StaticResource ProblemBorderBrush}"
+                                                                BorderThickness="1" CornerRadius="10"
+                                                                Padding="12,10" Margin="0,0,0,8"
+                                                                AutomationProperties.Name="{Binding AutomationName}">
+                                                            <StackPanel>
+                                                                <TextBlock Text="{Binding Title}"
+                                                                           FontSize="13" FontWeight="SemiBold"
+                                                                           TextWrapping="Wrap"
+                                                                           Foreground="{StaticResource ProblemBrush}" />
+                                                                <TextBlock Text="{Binding FixAction}"
+                                                                           FontSize="12" Margin="0,4,0,0"
+                                                                           TextWrapping="Wrap"
+                                                                           Foreground="{StaticResource MutedTextBrush}" />
+                                                            </StackPanel>
+                                                        </Border>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
                                         </StackPanel>
-                                        <TextBlock Text="{Binding Headline}"
-                                                   FontSize="12.5" Margin="0,4,0,0"
-                                                   TextWrapping="Wrap"
-                                                   Foreground="{StaticResource MutedTextBrush}" />
-                                        <!-- Wear line (ticket #5): plain-language drive-health
-                                              sentence; hidden until the first SMART sample has
-                                              something honest to say. -->
-                                        <TextBlock Text="{Binding WearSentence}"
-                                                   FontSize="12.5" Margin="0,2,0,0"
-                                                   TextWrapping="Wrap"
-                                                   Foreground="{StaticResource MutedTextBrush}">
-                                            <TextBlock.Style>
-                                                <Style TargetType="TextBlock">
-                                                    <Setter Property="Visibility" Value="Collapsed" />
-                                                    <Style.Triggers>
-                                                        <DataTrigger Binding="{Binding HasWearLine}" Value="True">
-                                                            <Setter Property="Visibility" Value="Visible" />
-                                                        </DataTrigger>
-                                                    </Style.Triggers>
-                                                </Style>
-                                            </TextBlock.Style>
-                                        </TextBlock>
-
-                                        <!-- Named problems on THIS drive (code-review
-                                             finding 5): nested under the row - red title
-                                             + the one fix action, indented to read as
-                                             part of the drive. Hidden when none. -->
-                                        <ItemsControl ItemsSource="{Binding Problems}" Margin="16,8,0,0">
-                                            <ItemsControl.Style>
-                                                <Style TargetType="ItemsControl">
-                                                    <Setter Property="Visibility" Value="Collapsed" />
-                                                    <Style.Triggers>
-                                                        <DataTrigger Binding="{Binding HasProblems}" Value="True">
-                                                            <Setter Property="Visibility" Value="Visible" />
-                                                        </DataTrigger>
-                                                    </Style.Triggers>
-                                                </Style>
-                                            </ItemsControl.Style>
-                                            <ItemsControl.ItemTemplate>
-                                                <DataTemplate>
-                                                    <Border Background="{StaticResource CardBackgroundBrush}"
-                                                            BorderBrush="{StaticResource ProblemBorderBrush}"
-                                                            BorderThickness="1" CornerRadius="10"
-                                                            Padding="12,10" Margin="0,0,0,8"
-                                                            AutomationProperties.Name="{Binding AutomationName}">
-                                                        <StackPanel>
-                                                            <TextBlock Text="{Binding Title}"
-                                                                       FontSize="13" FontWeight="SemiBold"
-                                                                       TextWrapping="Wrap"
-                                                                       Foreground="{StaticResource ProblemBrush}" />
-                                                            <TextBlock Text="{Binding FixAction}"
-                                                                       FontSize="12" Margin="0,4,0,0"
-                                                                       TextWrapping="Wrap"
-                                                                       Foreground="{StaticResource MutedTextBrush}" />
-                                                        </StackPanel>
-                                                    </Border>
-                                                </DataTemplate>
-                                            </ItemsControl.ItemTemplate>
-                                        </ItemsControl>
-                                    </StackPanel>
-                                </Grid>
-                            </Border>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
-                <TextBlock x:Name="DriveNote"
-                           Text="{x:Static loc:SimpleViewCopy.GatheringNote}"
-                           FontSize="12.5" Margin="2,6" TextWrapping="Wrap"
-                           Foreground="{StaticResource MutedTextBrush}" />
-
-                <!-- Allowlisted writers (ticket #7): known-normal writers are
-                     visible without alarm - a muted line when one is writing,
-                     never an alert. Hidden when none is active. -->
-                <TextBlock x:Name="AllowlistedNote"
-                           Visibility="Collapsed"
-                           FontSize="12.5" Margin="2,6" TextWrapping="Wrap"
-                           Foreground="{StaticResource MutedTextBrush}" />
-
-                <!-- Known problems (ticket #4): named, signature-confirmed
-                     problems with one fix action each. Red = known problem.
-                     Code-review finding 5: matches naming a drive with a row
-                     now nest under that drive; this panel keeps the residual
-                     (drive-less or unmapped-drive matches). -->
-                <StackPanel x:Name="KnownProblemsPanel" Visibility="Collapsed" Margin="0,8,0,0">
-                    <TextBlock Text="KNOWN PROBLEMS"
-                               FontSize="11" FontWeight="Bold" Margin="2,4"
-                               Foreground="{StaticResource MutedTextBrush}" />
-                    <ItemsControl x:Name="KnownProblemsList">
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate>
-                                <Border Background="{StaticResource CardBackgroundBrush}"
-                                        BorderBrush="{StaticResource ProblemBorderBrush}"
-                                        BorderThickness="1" CornerRadius="12"
-                                        Padding="16,12" Margin="0,0,0,10"
-                                        AutomationProperties.Name="{Binding AutomationName}">
-                                    <StackPanel>
-                                        <TextBlock Text="{Binding Title}"
-                                                   FontSize="13.5" FontWeight="SemiBold"
-                                                   TextWrapping="Wrap"
-                                                   Foreground="{StaticResource ProblemBrush}" />
-                                        <TextBlock Text="{Binding FixAction}"
-                                                   FontSize="12.5" Margin="0,4,0,0"
-                                                   TextWrapping="Wrap"
-                                                   Foreground="{StaticResource MutedTextBrush}" />
-                                    </StackPanel>
+                                    </Grid>
                                 </Border>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
+                    <TextBlock x:Name="DriveNote"
+                               Text="{x:Static loc:SimpleViewCopy.GatheringNote}"
+                               FontSize="12.5" Margin="2,6" TextWrapping="Wrap"
+                               Foreground="{StaticResource MutedTextBrush}" />
+
+                    <!-- Allowlisted writers (ticket #7): known-normal writers are
+                         visible without alarm - a muted line when one is writing,
+                         never an alert. Hidden when none is active. -->
+                    <TextBlock x:Name="AllowlistedNote"
+                               Visibility="Collapsed"
+                               FontSize="12.5" Margin="2,6" TextWrapping="Wrap"
+                               Foreground="{StaticResource MutedTextBrush}" />
+
+                    <!-- Known problems (ticket #4): named, signature-confirmed
+                         problems with one fix action each. Red = known problem.
+                         Code-review finding 5: matches naming a drive with a row
+                         now nest under that drive; this panel keeps the residual
+                         (drive-less or unmapped-drive matches). -->
+                    <StackPanel x:Name="KnownProblemsPanel" Visibility="Collapsed" Margin="0,8,0,0">
+                        <TextBlock Text="KNOWN PROBLEMS"
+                                   FontSize="11" FontWeight="Bold" Margin="2,4"
+                                   Foreground="{StaticResource MutedTextBrush}" />
+                        <ItemsControl x:Name="KnownProblemsList">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Background="{StaticResource CardBackgroundBrush}"
+                                            BorderBrush="{StaticResource ProblemBorderBrush}"
+                                            BorderThickness="1" CornerRadius="12"
+                                            Padding="16,12" Margin="0,0,0,10"
+                                            AutomationProperties.Name="{Binding AutomationName}">
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding Title}"
+                                                       FontSize="13.5" FontWeight="SemiBold"
+                                                       TextWrapping="Wrap"
+                                                       Foreground="{StaticResource ProblemBrush}" />
+                                            <TextBlock Text="{Binding FixAction}"
+                                                       FontSize="12.5" Margin="0,4,0,0"
+                                                       TextWrapping="Wrap"
+                                                       Foreground="{StaticResource MutedTextBrush}" />
+                                        </StackPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+
+                    <!-- Early warnings (ticket #4): installed software whose
+                         version is inside a known affected range - surfaced
+                         before any runaway write is observed. Amber = attention. -->
+                    <StackPanel x:Name="ExposurePanel" Visibility="Collapsed" Margin="0,8,0,0">
+                        <TextBlock Text="EARLY WARNINGS"
+                                   FontSize="11" FontWeight="Bold" Margin="2,4"
+                                   Foreground="{StaticResource MutedTextBrush}" />
+                        <ItemsControl x:Name="ExposureList">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Background="{StaticResource CardBackgroundBrush}"
+                                            BorderBrush="{StaticResource AmberBorderBrush}"
+                                            BorderThickness="1" CornerRadius="12"
+                                            Padding="16,12" Margin="0,0,0,10"
+                                            AutomationProperties.Name="{Binding AutomationName}">
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding Headline}"
+                                                       FontSize="13.5" FontWeight="SemiBold"
+                                                       TextWrapping="Wrap"
+                                                       Foreground="{StaticResource PrimaryTextBrush}" />
+                                            <TextBlock Text="{Binding FixAction}"
+                                                       FontSize="12.5" Margin="0,4,0,0"
+                                                       TextWrapping="Wrap"
+                                                       Foreground="{StaticResource MutedTextBrush}" />
+                                        </StackPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
                 </StackPanel>
 
-                <!-- Early warnings (ticket #4): installed software whose
-                     version is inside a known affected range - surfaced
-                     before any runaway write is observed. Amber = attention. -->
-                <StackPanel x:Name="ExposurePanel" Visibility="Collapsed" Margin="0,8,0,0">
-                    <TextBlock Text="EARLY WARNINGS"
-                               FontSize="11" FontWeight="Bold" Margin="2,4"
+                <!-- Footer: the app's own footprint in plain language (ticket #6,
+                     user story 31 - hidden until the meter has a real figure) plus
+                     the standing privacy stance. Simple view only - the Advanced
+                     dashboard carries its own Self-footprint panel. Scrolls with
+                     the column so it stays reachable at the bottom of six rows. -->
+                <StackPanel x:Name="FooterPanel" Margin="0,18,0,0">
+                    <TextBlock x:Name="SelfFootprintText"
+                               Visibility="Collapsed"
+                               FontSize="12.5"
                                Foreground="{StaticResource MutedTextBrush}" />
-                    <ItemsControl x:Name="ExposureList">
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate>
-                                <Border Background="{StaticResource CardBackgroundBrush}"
-                                        BorderBrush="{StaticResource AmberBorderBrush}"
-                                        BorderThickness="1" CornerRadius="12"
-                                        Padding="16,12" Margin="0,0,0,10"
-                                        AutomationProperties.Name="{Binding AutomationName}">
-                                    <StackPanel>
-                                        <TextBlock Text="{Binding Headline}"
-                                                   FontSize="13.5" FontWeight="SemiBold"
-                                                   TextWrapping="Wrap"
-                                                   Foreground="{StaticResource PrimaryTextBrush}" />
-                                        <TextBlock Text="{Binding FixAction}"
-                                                   FontSize="12.5" Margin="0,4,0,0"
-                                                   TextWrapping="Wrap"
-                                                   Foreground="{StaticResource MutedTextBrush}" />
-                                    </StackPanel>
-                                </Border>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
+                    <TextBlock Text="{x:Static loc:SimpleViewPlaceholder.FooterLine}"
+                               FontSize="12.5" Margin="0,6,0,0"
+                               Foreground="{StaticResource MutedTextBrush}" />
                 </StackPanel>
             </StackPanel>
-            <Border x:Name="AdvancedDashboardHost"
-                    Visibility="Collapsed"
-                    HorizontalAlignment="Stretch"
-                    VerticalAlignment="Stretch">
-                <loc:AdvancedDashboard x:Name="Dashboard" />
-            </Border>
-        </Grid>
+        </ScrollViewer>
 
-        <!-- Footer: the app's own footprint in plain language (ticket #6,
-             user story 31 - hidden until the meter has a real figure) plus
-             the standing privacy stance. Simple view only - the Advanced
-             dashboard carries its own Self-footprint panel. -->
-        <StackPanel x:Name="FooterPanel" Grid.Row="4" Margin="0,18,0,0">
-            <TextBlock x:Name="SelfFootprintText"
-                       Visibility="Collapsed"
-                       FontSize="12.5"
-                       Foreground="{StaticResource MutedTextBrush}" />
-            <TextBlock Text="{x:Static loc:SimpleViewPlaceholder.FooterLine}"
-                       FontSize="12.5" Margin="0,6,0,0"
-                       Foreground="{StaticResource MutedTextBrush}" />
-        </StackPanel>
+        <!-- The Advanced dashboard (ticket #8) takes the whole body cell when
+             shown; its own ScrollViewer scrolls it, so it never nests inside
+             the Simple column. -->
+        <Border x:Name="AdvancedDashboardHost" Grid.Row="1"
+                Visibility="Collapsed"
+                HorizontalAlignment="Stretch"
+                VerticalAlignment="Stretch">
+            <loc:AdvancedDashboard x:Name="Dashboard" />
+        </Border>
     </Grid>
 </Window>
