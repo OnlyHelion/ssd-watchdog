@@ -1,5 +1,7 @@
 # SSD Watchdog
 
+![SSD Watchdog - the Advanced view watching six drives](docs/social-preview/social-preview.png)
+
 Watches what writes to your SSDs and tells you, in plain language, whether something is wrong. Free, MIT-licensed, open source. Zero telemetry: every byte stays on your machine.
 
 > Status: early development (v1). The core detection loop is wired: live per-drive write-rate sampling, idle-aware anomaly detection, hourly drive-health (wear) readings with graceful degradation, and a plain-language toast when something is writing too much. Known runaway writers are matched against a curated [signature feed](signatures/): named problems with one fix action each, plus an early warning that checks installed versions before any runaway write starts. Two views ship: the plain-language Simple view and a toggleable power-user Advanced dashboard. Thresholds, the per-process budget, and an allowlist of known-normal writers are plain-JSON configuration, and incidents persist until you dismiss them. The install and update experience is already in place.
@@ -15,7 +17,7 @@ Grab a build from the [Releases page](https://github.com/OnlyHelion/ssd-watchdog
 
 On first run the app offers a **"start with Windows"** toggle - once. You can change it any time from the tray menu.
 
-A winget package (`OnlyHelion.SSDWatchdog`) is prepared under [manifests/](manifests/) and will be submitted to the Windows Package Manager community repository after the first release; until then, use the installer above.
+A winget package (`OnlyHelion.SSDWatchdog`) is under review in the Windows Package Manager community repository ([microsoft/winget-pkgs#502675](https://github.com/microsoft/winget-pkgs/pull/502675)); until it merges, use the installer above.
 
 ## Using the app
 
