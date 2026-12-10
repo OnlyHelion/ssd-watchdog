@@ -46,6 +46,7 @@ OutputDir={#RepoRoot}\artifacts
 OutputBaseFilename=SSDWatchdog-{#MyAppVersion}-setup
 Compression=lzma2
 WizardStyle=modern
+SetupIconFile={#RepoRoot}\assets\ssd-watchdog.ico
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ; Per-user install: no uninstall prompt for other users, quiet-friendly.
