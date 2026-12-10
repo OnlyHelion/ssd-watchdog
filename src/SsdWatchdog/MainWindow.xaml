@@ -48,11 +48,13 @@
         </Grid.RowDefinitions>
 
         <!-- Unified header (hand-check r2): the SAME anatomy in both views -
-             brand + subtitle left, ONE ghost-family button right. The right
-             button is the view's way out: "Advanced view" opens the dashboard
-             from Simple, "Back to simple view" returns from it (the dashboard
-             carries no chrome of its own). Pinned above whatever scrolls, so
-             the way out is always on screen. -->
+             brand + subtitle left, ONE ghost-family button right. The
+             subtitle is the SAME tagline in both views (issue #2 follow-up -
+             no per-view HISTORY & WEAR line). The right button is the view's
+             way out: "Advanced view" opens the dashboard from Simple,
+             "Simple view" returns from it (the dashboard carries no chrome of
+             its own). Pinned above whatever scrolls, so the way out is always
+             on screen. -->
         <Grid x:Name="HeaderView" Grid.Row="0" Margin="0,0,0,16">
             <StackPanel HorizontalAlignment="Left">
                 <TextBlock Text="{x:Static loc:SimpleViewPlaceholder.BrandName}"
