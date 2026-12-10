@@ -820,9 +820,14 @@
                                  per-user sign-in task); Disable stops the
                                  collector and removes the task. The degraded
                                  chip is the loss signal's distinct state. -->
+                            <!-- Hand-check round 1 (#34): NO top hairline
+                                 here - the last writer row's bottom separator
+                                 is the ONE section boundary. Two parallel
+                                 hairlines 12 px apart with an empty strip
+                                 between read as a broken row; the row rule
+                                 plus this section's 22 px of air is the
+                                 break. -->
                             <Border Margin="0,12,0,0"
-                                    BorderBrush="{StaticResource CardBorderBrush}"
-                                    BorderThickness="0,1,0,0"
                                     Padding="0,10,0,0">
                                 <Grid>
                                     <Grid.ColumnDefinitions>
