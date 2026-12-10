@@ -3,11 +3,11 @@ using SsdWatchdog.Persistence;
 namespace SsdWatchdog.Tests.Persistence;
 
 /// <summary>
-/// In-memory <see cref="IRollupStore"/> fake for the recorder seam: captures
-/// what the recorder would hand the database, so tests assert on rows
-/// (content), not on call counts. The real SQLite adapter has no dedicated
-/// unit surface in v1 (spec: Testing Decisions) and is verified by a
-/// documented manual run instead.
+/// In-memory <see cref="IRollupStore"/> fake for the persistence seams
+/// (recorder + Deep-scan aggregator): captures what would reach the database,
+/// so tests assert on rows (content), not on call counts. The real SQLite
+/// adapter has no dedicated unit surface in v1 (spec: Testing Decisions) and
+/// is verified by a documented manual run instead.
 /// </summary>
 internal sealed class FakeRollupStore : IRollupStore
 {
@@ -16,6 +16,12 @@ internal sealed class FakeRollupStore : IRollupStore
 
     /// <summary>Drive-day rows that reached the store (upserts, in commit order).</summary>
     public List<DriveDayRollup> DriveDayRows { get; } = [];
+
+    /// <summary>File-level (Deep-scan) rows that reached the store (batched per commit, in commit order).</summary>
+    public List<FileMinuteRollup> FileMinuteRows { get; } = [];
+
+    /// <summary>Seeded file-level rows returned by GetFileMinutes (simulates a previous run's flushed rows).</summary>
+    public List<FileMinuteRollup> FileMinutesSeed { get; } = [];
 
     /// <summary>SMART samples that reached the store (ticket #5's seam).</summary>
     public List<SmartHourlySample> SmartSamples { get; } = [];
@@ -40,6 +46,11 @@ internal sealed class FakeRollupStore : IRollupStore
         ProcessMinuteRows.AddRange(processRows);
         DriveDayRows.AddRange(driveRows);
     }
+
+    public void CommitFileRollups(IReadOnlyList<FileMinuteRollup> fileRows) => FileMinuteRows.AddRange(fileRows);
+
+    public IReadOnlyList<FileMinuteRollup> GetFileMinutes(long sinceMinuteUtc) =>
+        FileMinutesSeed.Where(r => r.MinuteUtc >= sinceMinuteUtc).ToList();
 
     public void RecordSmartHourly(SmartHourlySample sample) => SmartSamples.Add(sample);
 

@@ -46,8 +46,13 @@ namespace SsdWatchdog.Persistence;
 /// </summary>
 public sealed class SqliteStore : IRollupStore, IIncidentStore, IDisposable
 {
-    /// <summary>The rollup schema's migration counter (PRAGMA user_version).</summary>
-    private const int SchemaVersion = 1;
+    /// <summary>
+    /// The rollup schema's migration counter (PRAGMA user_version).
+    /// 2: ticket #23 added file_minutes (Deep-scan file-level rollups) -
+    /// CREATE TABLE IF NOT EXISTS covers fresh and existing databases; the
+    /// bump records the schema change for future migrations.
+    /// </summary>
+    private const int SchemaVersion = 2;
 
     private readonly PersistenceConfig _config;
     private readonly SqliteConnection _connection;
@@ -151,6 +156,41 @@ public sealed class SqliteStore : IRollupStore, IIncidentStore, IDisposable
         }
     }
 
+    public void CommitFileRollups(IReadOnlyList<FileMinuteRollup> fileRows)
+    {
+        lock (_gate)
+        {
+            if (fileRows.Count == 0)
+            {
+                return;
+            }
+
+            using var transaction = _connection.BeginTransaction();
+            using var command = Prepare(
+                transaction,
+                """
+                INSERT INTO file_minutes (minute_utc, process_name, file_path, write_bytes)
+                VALUES ($minute, $process, $path, $bytes)
+                """);
+
+            var minute = command.Parameters.Add("$minute", SqliteType.Integer);
+            var process = command.Parameters.Add("$process", SqliteType.Text);
+            var path = command.Parameters.Add("$path", SqliteType.Text);
+            var bytes = command.Parameters.Add("$bytes", SqliteType.Integer);
+
+            foreach (var row in fileRows)
+            {
+                minute.Value = row.MinuteUtc;
+                process.Value = row.ProcessName;
+                path.Value = row.FilePath;
+                bytes.Value = row.WriteBytes;
+                command.ExecuteNonQuery();
+            }
+
+            transaction.Commit();
+        }
+    }
+
     public void RecordSmartHourly(SmartHourlySample sample)
     {
         lock (_gate)
@@ -214,6 +254,27 @@ public sealed class SqliteStore : IRollupStore, IIncidentStore, IDisposable
             while (reader.Read())
             {
                 rows.Add(new ProcessMinuteRollup(reader.GetInt64(0), reader.GetString(1), reader.GetInt64(2)));
+            }
+
+            return rows;
+        }
+    }
+
+    public IReadOnlyList<FileMinuteRollup> GetFileMinutes(long sinceMinuteUtc)
+    {
+        lock (_gate)
+        {
+            using var command = _connection.CreateCommand();
+            command.CommandText =
+                "SELECT minute_utc, process_name, file_path, write_bytes FROM file_minutes " +
+                "WHERE minute_utc >= $since ORDER BY minute_utc, process_name, file_path";
+            command.Parameters.AddWithValue("$since", sinceMinuteUtc);
+
+            var rows = new List<FileMinuteRollup>();
+            using var reader = command.ExecuteReader();
+            while (reader.Read())
+            {
+                rows.Add(new FileMinuteRollup(reader.GetInt64(0), reader.GetString(1), reader.GetString(2), reader.GetInt64(3)));
             }
 
             return rows;
@@ -321,6 +382,10 @@ public sealed class SqliteStore : IRollupStore, IIncidentStore, IDisposable
             deleted += Execute(
                 "DELETE FROM process_minutes WHERE minute_utc < $cutoff",
                 nowUtc.AddDays(-_config.ProcessMinuteRetentionDays).ToUnixTimeSeconds() / 60);
+
+            deleted += Execute(
+                "DELETE FROM file_minutes WHERE minute_utc < $cutoff",
+                nowUtc.AddDays(-_config.FileMinuteRetentionDays).ToUnixTimeSeconds() / 60);
 
             deleted += Execute(
                 "DELETE FROM drive_days WHERE day_utc < $cutoff",
@@ -522,6 +587,17 @@ public sealed class SqliteStore : IRollupStore, IIncidentStore, IDisposable
               process_name TEXT NOT NULL,
               write_bytes INTEGER NOT NULL,
               PRIMARY KEY (minute_utc, process_name)
+            ) WITHOUT ROWID
+            """);
+
+        Execute(
+            """
+            CREATE TABLE IF NOT EXISTS file_minutes (
+              minute_utc INTEGER NOT NULL,
+              process_name TEXT NOT NULL,
+              file_path TEXT NOT NULL,
+              write_bytes INTEGER NOT NULL,
+              PRIMARY KEY (minute_utc, process_name, file_path)
             ) WITHOUT ROWID
             """);
 
