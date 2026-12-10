@@ -46,9 +46,13 @@ public partial class MainWindow : Window
     /// <summary>
     /// The Advanced view's window size (the A1 dashboard is wide). The width
     /// carries FOUR drive cards per row on a 1080p-class screen (hand-check
-    /// round 1): 4 x 264 px cards + 3 x 14 px gaps = 1098 px of WrapPanel,
-    /// which this width leaves after the window chrome, the shell margins,
-    /// the scrollbar, and the dashboard margins. The height is the shared
+    /// round 1): 4 x 264 px cards + 3 x 14 px gaps = 1098 px of WrapPanel.
+    /// Since hand-check r4 (ticket #2) the dashboard's content column spans
+    /// the whole shell cell (measured: 1300 window - ~16 chrome - 2 x 28
+    /// shell margins = ~1228 px; the overlay scrollbar no longer eats width
+    /// and the dashboard's own horizontal margins are gone), which still
+    /// fits the four-column minimum with slack - measured ~296 px cards -
+    /// while five columns (1376 px) do not. The height is the shared
     /// <see cref="SharedViewHeight"/> (hand-check r3). ResizeForView clamps
     /// to the work area, so smaller screens never overflow.
     /// </summary>
