@@ -43,6 +43,9 @@ public class ReleaseCheckTests
         Assert.Equal(UpdateCheckOutcome.UpdateAvailable, check.Outcome);
         Assert.Equal("0.2.0", check.LatestVersion);
         Assert.Equal("https://github.com/OnlyHelion/ssd-watchdog/releases/tag/v0.2.0", check.ReleaseUrl);
+        // Ticket #28: the handoff downloads from the release tag - the
+        // checker carries it through (the feed interface itself is unchanged).
+        Assert.Equal("v0.2.0", check.TagName);
     }
 
     [Fact]
