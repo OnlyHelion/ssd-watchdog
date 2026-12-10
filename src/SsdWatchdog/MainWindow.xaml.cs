@@ -26,18 +26,33 @@ namespace SsdWatchdog;
 /// </summary>
 public partial class MainWindow : Window
 {
+    /// <summary>
+    /// The window height BOTH views share (hand-check r3): the user's capture
+    /// needs ~980 px so the Simple view shows all six drive rows AND the
+    /// allowlisted-writer footer at once; the Advanced view matches it
+    /// vertically (its width stays 1300 - four cards per row, round 1).
+    /// Measured at 980 the Simple column overflowed its viewport by ~3 px
+    /// (a scrollbar appeared), so the shared height carries headroom: 1000
+    /// leaves ~17 px of slack over the six-row content and still renders
+    /// unclamped on a 1080p-class work area (1032-40 = 992 clamps to 992,
+    /// whose viewport still fits the content). ResizeForView clamps to the
+    /// work area, so shorter screens still fit.
+    /// </summary>
+    private const double SharedViewHeight = 1000;
+
     /// <summary>The Simple view's window size.</summary>
-    private static readonly Size SimpleViewSize = new(780, 540);
+    private static readonly Size SimpleViewSize = new(780, SharedViewHeight);
 
     /// <summary>
     /// The Advanced view's window size (the A1 dashboard is wide). The width
     /// carries FOUR drive cards per row on a 1080p-class screen (hand-check
     /// round 1): 4 x 264 px cards + 3 x 14 px gaps = 1098 px of WrapPanel,
     /// which this width leaves after the window chrome, the shell margins,
-    /// the scrollbar, and the dashboard margins. ResizeForView clamps to the
-    /// work area, so smaller screens never overflow.
+    /// the scrollbar, and the dashboard margins. The height is the shared
+    /// <see cref="SharedViewHeight"/> (hand-check r3). ResizeForView clamps
+    /// to the work area, so smaller screens never overflow.
     /// </summary>
-    private static readonly Size AdvancedViewSize = new(1300, 780);
+    private static readonly Size AdvancedViewSize = new(1300, SharedViewHeight);
 
     private bool _allowClose;
     private string? _updateReleaseUrl;
@@ -329,7 +344,11 @@ public partial class MainWindow : Window
 
     /// <summary>
     /// Resizes the window for the view: the A1 dashboard is wide, the Simple
-    /// view compact. Clamped to the work area so small screens still fit.
+    /// view narrow, but BOTH share one height (hand-check r3: the Simple
+    /// view's six rows + footer fit at the shared ~1000 px, and the Advanced
+    /// view matches it vertically). Clamped to the work area so small
+    /// screens still fit - the height may clamp down there, never the
+    /// target on a 1080p-class work area.
     /// </summary>
     private void ResizeForView(bool advanced)
     {
