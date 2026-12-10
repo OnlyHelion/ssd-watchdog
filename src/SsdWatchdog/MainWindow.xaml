@@ -116,9 +116,11 @@
                     </StackPanel>
                 </Border>
 
-                <!-- Update notice (ticket 9): visible only when a newer release was found,
-                     or when the user checked for updates explicitly and is up to date.
-                     Silent otherwise - the release check never nags. -->
+                <!-- Update notice (ticket 9, action from ticket #28): visible only when a newer
+                     release was found - the button then offers the selected action (winget
+                     upgrade, or download + verify + launch) - or when the user checked for
+                     updates explicitly and is up to date (no button). Silent otherwise: the
+                     release check never nags. -->
                 <Border x:Name="UpdateNoticePanel"
                         Visibility="Collapsed"
                         Background="{StaticResource CardBackgroundBrush}"
@@ -129,7 +131,7 @@
                         <TextBlock x:Name="UpdateNoticeText"
                                    TextWrapping="Wrap" VerticalAlignment="Center" />
                         <Button x:Name="UpdateNoticeButton"
-                                Content="{x:Static upd:UpdateCopy.ViewReleaseButton}"
+                                Content="{x:Static upd:UpdateCopy.UpdateButton}"
                                 Style="{StaticResource GhostToggleStyle}"
                                 Margin="12,0,0,0" VerticalAlignment="Center"
                                 Click="UpdateNoticeButton_Click" />
