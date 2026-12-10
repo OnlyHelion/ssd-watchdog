@@ -258,9 +258,12 @@
 
                                             <!-- Named problems on THIS drive (code-review
                                                  finding 5): nested under the row - red title
-                                                 + the one fix action, indented to read as
-                                                 part of the drive. Hidden when none. -->
-                                            <ItemsControl ItemsSource="{Binding Problems}" Margin="16,8,0,0">
+                                                 + the one fix action; the card frame aligns
+                                                 with the row content's left edge (hand-check
+                                                 #32 - the old 16 indent read as a second
+                                                 column, not as part of the drive). Hidden
+                                                 when none. -->
+                                            <ItemsControl ItemsSource="{Binding Problems}" Margin="0,8,0,0">
                                                 <ItemsControl.Style>
                                                     <Style TargetType="ItemsControl">
                                                         <Setter Property="Visibility" Value="Collapsed" />
@@ -300,8 +303,10 @@
                                                   there is no data, the one-line Deep scan discovery
                                                   hint. Amber - a generic problem, never red (red stays
                                                   reserved for signature-confirmed problems, ticket
-                                                  #4). Hidden when none. -->
-                                            <ItemsControl ItemsSource="{Binding BudgetProblems}" Margin="16,8,0,0">
+                                                  #4). Hidden when none. The card frame aligns with
+                                                  the row content's left edge (hand-check #32, same
+                                                  choice as the signature group above). -->
+                                            <ItemsControl ItemsSource="{Binding BudgetProblems}" Margin="0,8,0,0">
                                                 <ItemsControl.Style>
                                                     <Style TargetType="ItemsControl">
                                                         <Setter Property="Visibility" Value="Collapsed" />
