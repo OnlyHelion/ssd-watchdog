@@ -4,6 +4,7 @@
         xmlns:loc="clr-namespace:SsdWatchdog"
         xmlns:upd="clr-namespace:SsdWatchdog.Updates"
         Title="SSD Watchdog"
+        Icon="{StaticResource AppIconImage}"
         Width="780" Height="1000"
         MinWidth="620" MinHeight="420"
         WindowStartupLocation="CenterScreen"
