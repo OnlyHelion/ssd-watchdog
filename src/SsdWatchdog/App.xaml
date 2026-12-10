@@ -148,6 +148,41 @@
             <Setter Property="Padding" Value="10,3" />
             <Setter Property="FontSize" Value="12" />
         </Style>
+        <!-- In-progress spinner (ticket #12's refinement, the spinner round):
+             the switched-off notice's small loading indicator - the user saw
+             the Enable round trip go "static" after the UAC approval and
+             asked for "a loading spinner or something" after clicking. It
+             takes the [Enable] button's place on the click's line in BOTH
+             views (one shared state: SmartEnableCoordinator) until the
+             post-enable refresh resolves, reverts, or the absolute timeout
+             ends it. Token palette only - a rotating dashed arc in the accent
+             blue over the quiet card, the same hues the ghost family's hover
+             already uses; 14 px against the compact button's ~24 px height
+             reads as the line's own action slot, and one calm turn per
+             1.2 s says "something is happening" without alarming. The
+             rotation is started by SmartEnableSpinner when the template
+             applies; the style carries the geometry, the palette and the
+             UIA name. Not focusable - an indicator, never an action. -->
+        <Style x:Key="SmartEnableSpinnerStyle" TargetType="{x:Type loc:SmartEnableSpinner}">
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="Width" Value="14" />
+            <Setter Property="Height" Value="14" />
+            <Setter Property="AutomationProperties.Name" Value="Enabling SMART on this drive" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="{x:Type loc:SmartEnableSpinner}">
+                        <Ellipse Stroke="{StaticResource AccentBlueBrush}"
+                                 StrokeThickness="2"
+                                 StrokeDashArray="1.2 1.6"
+                                 StrokeDashCap="Round">
+                            <Ellipse.RenderTransform>
+                                <RotateTransform x:Name="SpinnerDashes" CenterX="7" CenterY="7" />
+                            </Ellipse.RenderTransform>
+                        </Ellipse>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
         <!-- Chip texts (the prototype's chip vocabulary): 11px/700 on the
              tinted backgrounds above. WPF has no letter-spacing or
              text-transform - noted deviation; the tints composite exactly

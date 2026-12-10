@@ -226,6 +226,12 @@ public sealed class SmartSamplingLoop : IDisposable
     /// monitor's next publish. If SMART now reads, real data shows; if it is
     /// still switched off or unreadable, the existing copy states apply.
     ///
+    /// The returned task resolves with what the re-read concluded (ticket
+    /// #12's refinement, the spinner round): the Enable flow waits on it
+    /// under its absolute timeout, and a superseded refresh resolves
+    /// <see cref="SmartPostEnableRefreshOutcome.Superseded"/> - the waiting
+    /// flow always hears a verdict.
+    ///
     /// Nothing here ever elevates or re-elevates: the click already happened
     /// (the launcher owns that), and this is a plain read. The hourly
     /// cycle's in-cycle retry (ticket #11) is a separate mechanism and never
@@ -234,26 +240,34 @@ public sealed class SmartSamplingLoop : IDisposable
     /// One pending refresh at a time: a newer Enable click replaces the
     /// pending one (the fresher intent wins).
     /// </summary>
-    public void SchedulePostEnableRefresh(string device, string? typeHint)
+    public Task<SmartPostEnableRefreshOutcome> SchedulePostEnableRefresh(string device, string? typeHint)
     {
         var cts = new CancellationTokenSource();
+        var completion = new TaskCompletionSource<SmartPostEnableRefreshOutcome>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
         lock (_publishGate)
         {
             _postEnableCts?.Cancel();
             _postEnableCts?.Dispose();
             _postEnableCts = cts;
-            _postEnableTask = Task.Run(() => RunPostEnableRefreshAsync(device, typeHint, cts));
+            _postEnableTask = Task.Run(() => RunPostEnableRefreshAsync(device, typeHint, cts, completion));
         }
+        return completion.Task;
     }
 
-    private async Task RunPostEnableRefreshAsync(string device, string? typeHint, CancellationTokenSource cts)
+    private async Task RunPostEnableRefreshAsync(
+        string device,
+        string? typeHint,
+        CancellationTokenSource cts,
+        TaskCompletionSource<SmartPostEnableRefreshOutcome> completion)
     {
+        SmartPostEnableRefreshOutcome outcome = SmartPostEnableRefreshOutcome.Superseded;
         try
         {
             // A few seconds: long enough for the elevated smartctl to apply
             // the setting, short enough that the line refreshes promptly.
             await Task.Delay(_postEnableRefreshDelay, cts.Token);
-            await PostEnableRefreshAsync(device, typeHint, cts.Token);
+            outcome = await PostEnableRefreshAsync(device, typeHint, cts.Token);
         }
         catch (OperationCanceledException)
         {
@@ -264,6 +278,7 @@ public sealed class SmartSamplingLoop : IDisposable
             // The re-read failed: the line stays as it is until the next
             // hourly cycle - the same graceful shape as every read here.
             Debug.WriteLine($"[ssd-watchdog] post-enable re-read of {device} failed; the wear line stays.");
+            outcome = SmartPostEnableRefreshOutcome.Failed;
         }
         finally
         {
@@ -278,6 +293,10 @@ public sealed class SmartSamplingLoop : IDisposable
                     _postEnableTask = null;
                 }
             }
+
+            // The waiting Enable flow always hears the verdict - even a
+            // superseded or failed refresh resolves its spinner's fate.
+            completion.TrySetResult(outcome);
         }
     }
 
@@ -286,16 +305,37 @@ public sealed class SmartSamplingLoop : IDisposable
     /// tests (the wait above is timing, not behaviour): ONE targeted read of
     /// the device through the reader, mapped through the map, replacing the
     /// device's entry in the last published fleet; the merged set is published
-    /// once. Null/failed reads publish nothing (the line stays); an unpublished
-    /// fleet publishes nothing either (the next cycle carries the device).
-    /// Internal for the tests - the scheduling shape around it is not under test.
+    /// once. The return value is what the re-read concluded (ticket #12's
+    /// refinement, the spinner round): a null read answers
+    /// <see cref="SmartPostEnableRefreshOutcome.NoSnapshot"/>, an
+    /// unpublished fleet <see cref="SmartPostEnableRefreshOutcome.NotPublished"/>,
+    /// a failed read <see cref="SmartPostEnableRefreshOutcome.Failed"/>, and a
+    /// completed read <see cref="SmartPostEnableRefreshOutcome.Readable"/> or
+    /// <see cref="SmartPostEnableRefreshOutcome.StillUnreadable"/> per the
+    /// snapshot. Null/failed reads publish nothing (the line stays); an
+    /// unpublished fleet publishes nothing either (the next cycle carries the
+    /// device). Internal for the tests - the scheduling shape around it is
+    /// not under test.
     /// </summary>
-    internal async Task PostEnableRefreshAsync(string device, string? typeHint, CancellationToken token)
+    internal async Task<SmartPostEnableRefreshOutcome> PostEnableRefreshAsync(string device, string? typeHint, CancellationToken token)
     {
-        SmartDeviceSnapshot? snapshot = await _reader.ReadDeviceAsync(device, typeHint, token);
+        SmartDeviceSnapshot? snapshot;
+        try
+        {
+            snapshot = await _reader.ReadDeviceAsync(device, typeHint, token);
+        }
+        catch (OperationCanceledException)
+        {
+            throw; // superseded or shutdown: the wrapper classifies it.
+        }
+        catch (Exception)
+        {
+            return SmartPostEnableRefreshOutcome.Failed;
+        }
+
         if (snapshot is null)
         {
-            return; // nothing readable at all (bundled smartctl missing): stay silent.
+            return SmartPostEnableRefreshOutcome.NoSnapshot; // nothing readable at all (bundled smartctl missing): stay silent.
         }
 
         SmartWearObservation observation = _map.MapToDrives([snapshot]).Single();
@@ -304,7 +344,7 @@ public sealed class SmartSamplingLoop : IDisposable
         {
             if (_lastPublished is not { } lastPublished)
             {
-                return; // no fleet published yet: the next hourly cycle carries it.
+                return SmartPostEnableRefreshOutcome.NotPublished; // no fleet published yet: the next hourly cycle carries it.
             }
 
             var merged = new List<SmartWearObservation>(lastPublished.Count);
@@ -330,6 +370,10 @@ public sealed class SmartSamplingLoop : IDisposable
             _lastPublished = merged;
             _onWear(merged);
         }
+
+        return snapshot.IsReadable
+            ? SmartPostEnableRefreshOutcome.Readable
+            : SmartPostEnableRefreshOutcome.StillUnreadable;
     }
 
     /// <summary>
@@ -405,4 +449,40 @@ public sealed class SmartSamplingLoop : IDisposable
 
         return true; // tie: the retry is the later reading of the cycle
     }
+}
+
+/// <summary>
+/// What the single post-enable re-read concluded (ticket #12's refinement,
+/// the spinner round). The Enable flow (<see cref="SmartEnableCoordinator"/>)
+/// waits on this verdict: only <see cref="Readable"/> keeps the in-progress
+/// spinner alive (until the publish carries the readable data), and
+/// everything else reverts it straight away - the line never spins on a
+/// verdict that changed nothing.
+/// </summary>
+public enum SmartPostEnableRefreshOutcome
+{
+    /// <summary>The device reads now: the merged fleet published the
+    /// readable reading - the notice-&gt;data transition is under way.</summary>
+    Readable,
+
+    /// <summary>The re-read came back but the device still could not be
+    /// read (still switched off, or a transient failure): nothing changed
+    /// as far as the line is concerned.</summary>
+    StillUnreadable,
+
+    /// <summary>Nothing readable at all (the bundled smartctl is missing):
+    /// no data to publish - the line stays.</summary>
+    NoSnapshot,
+
+    /// <summary>No fleet published yet: the next hourly cycle carries the
+    /// device.</summary>
+    NotPublished,
+
+    /// <summary>The targeted read failed: the line stays until the next
+    /// cycle.</summary>
+    Failed,
+
+    /// <summary>A newer Enable click superseded this refresh (or the app
+    /// shut down): it did not run to completion.</summary>
+    Superseded,
 }

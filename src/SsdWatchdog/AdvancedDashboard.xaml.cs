@@ -40,6 +40,7 @@ public partial class AdvancedDashboard : UserControl
     private readonly ObservableCollection<NamedDeviceCardViewModel> _namedDevices = [];
 
     private Func<string?, string?> _softwareNoteFor = _ => null;
+    private Func<string, bool> _smartEnableInProgress = _ => false;
 
     public AdvancedDashboard()
     {
@@ -56,10 +57,19 @@ public partial class AdvancedDashboard : UserControl
     public void SetSignatureNoteResolver(Func<string?, string?> softwareNoteFor) =>
         _softwareNoteFor = softwareNoteFor ?? (_ => null);
 
+    /// <summary>
+    /// Sets the Enable in-progress resolver the switched-off cards consult
+    /// (ticket #12's refinement, the spinner round): while a device's
+    /// Enable action is in progress, the card shows the spinner in place of
+    /// the [Enable] button. Null = never in progress.
+    /// </summary>
+    public void SetSmartEnableInProgressResolver(Func<string, bool>? resolver) =>
+        _smartEnableInProgress = resolver ?? (_ => false);
+
     /// <summary>Projects one snapshot onto the whole dashboard.</summary>
     public void Update(UiSnapshot snapshot)
     {
-        var data = AdvancedViewData.Build(snapshot, _softwareNoteFor);
+        var data = AdvancedViewData.Build(snapshot, _softwareNoteFor, _smartEnableInProgress);
 
         // Live strip: total + who is writing right now.
         LiveTotalText.Text = data.LiveTotalText;
