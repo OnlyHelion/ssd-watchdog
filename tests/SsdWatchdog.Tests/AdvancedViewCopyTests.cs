@@ -294,6 +294,93 @@ public class AdvancedViewCopyTests
         Assert.Equal(utc.ToLocalTime().ToString("MMM d, HH:mm", CultureInfo.InvariantCulture), AdvancedViewCopy.FormatTimelineTime(utc));
     }
 
+    // ---------- budget-incident attribution detail (ticket #25) ----------
+
+    [Theory]
+    [InlineData(1_000_000_000, "1.0 GB")]   // the boundary belongs to GB
+    [InlineData(11_800_000_000, "11.8 GB")]
+    [InlineData(520_000_000, "520.0 MB")]
+    [InlineData(500_000, "0.5 MB")]
+    public void AttributionBytesSwitchUnitsHonestly(long bytes, string expected) =>
+        Assert.Equal(expected, AdvancedViewCopy.FormatAttributionBytes(bytes));
+
+    [Fact]
+    public void BudgetVolumeDetailNamesTheTopVolumes()
+    {
+        var attribution = new ProcessAttribution(
+            "chrome",
+            [new VolumeTotal("E:", 11_800_000_000), new VolumeTotal("C:", 2_400_000_000)],
+            []);
+
+        Assert.Equal(
+            "Top volumes: E: 11.8 GB, C: 2.4 GB",
+            AdvancedViewCopy.BudgetVolumeDetail(attribution));
+    }
+
+    [Fact]
+    public void BudgetVolumeDetailCutsToTheTopThree()
+    {
+        // The timeline row stays compact: the top three volumes; the engine's
+        // projection carries the full lists (the per-writer drill-down is #26's).
+        var attribution = new ProcessAttribution(
+            "chrome",
+            [
+                new VolumeTotal("E:", 11_800_000_000),
+                new VolumeTotal("C:", 2_400_000_000),
+                new VolumeTotal("D:", 1_100_000_000),
+                new VolumeTotal("F:", 500_000_000), // fourth: cut
+            ],
+            []);
+
+        Assert.Equal(
+            "Top volumes: E: 11.8 GB, C: 2.4 GB, D: 1.1 GB",
+            AdvancedViewCopy.BudgetVolumeDetail(attribution));
+    }
+
+    [Fact]
+    public void BudgetFileDetailNamesTheTopFiles()
+    {
+        var attribution = new ProcessAttribution(
+            "chrome",
+            [],
+            [
+                new FileTotal(@"C:\Users\tonyc\AppData\driver.log", 8_100_000_000),
+                new FileTotal(@"D:\games\pak.dat", 4_100_000_000),
+                new FileTotal(@"C:\small.log", 500_000), // MB below the GB boundary
+            ]);
+
+        Assert.Equal(
+            @"Top files: C:\Users\tonyc\AppData\driver.log 8.1 GB, D:\games\pak.dat 4.1 GB, C:\small.log 0.5 MB",
+            AdvancedViewCopy.BudgetFileDetail(attribution));
+    }
+
+    [Fact]
+    public void AttributionDetailFallsBackToNullWithoutData()
+    {
+        // No data (deep scan off, or nothing in the window): the detail
+        // functions return null and the row keeps today's copy - the
+        // no-data case falls back cleanly.
+        Assert.Null(AdvancedViewCopy.BudgetVolumeDetail(null));
+        Assert.Null(AdvancedViewCopy.BudgetFileDetail(null));
+
+        var empty = new ProcessAttribution("chrome", [], []);
+        Assert.Null(AdvancedViewCopy.BudgetVolumeDetail(empty));
+        Assert.Null(AdvancedViewCopy.BudgetFileDetail(empty));
+    }
+
+    [Fact]
+    public void AttributionDetailRendersAnUnknownDriveHonestly()
+    {
+        // A path with no drive-letter root: attribution degrades to UNKNOWN,
+        // never to a wrong drive (the rollup row's contract).
+        var attribution = new ProcessAttribution(
+            "chrome",
+            [new VolumeTotal(null, 400_000_000)],
+            []);
+
+        Assert.Equal("Top volumes: unknown 400.0 MB", AdvancedViewCopy.BudgetVolumeDetail(attribution));
+    }
+
     // ---------- exposure panel ----------
 
     [Theory]

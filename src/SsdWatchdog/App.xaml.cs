@@ -552,9 +552,9 @@ public partial class App : Application
             // figures (leaderboard + daily budget) instead of resetting them to
             // zero. Best-effort: a failing store degrades to a fresh window and
             // never breaks detection.
+            var sinceMinuteUtc = DateTimeOffset.UtcNow.AddHours(-24).ToUnixTimeSeconds() / 60;
             try
             {
-                var sinceMinuteUtc = DateTimeOffset.UtcNow.AddHours(-24).ToUnixTimeSeconds() / 60;
                 engine.SeedBudgetChunks(
                     _sqliteStore.GetProcessMinutes(sinceMinuteUtc)
                         .Select(r => (r.ProcessName,
@@ -565,6 +565,29 @@ public partial class App : Application
             catch (Exception ex)
             {
                 Debug.WriteLine($"[ssd-watchdog] budget-window seed failed, starting fresh: {ex.Message}");
+            }
+
+            // Seed the engine's attribution window (ticket #25) from the
+            // persisted file-level rollups - the same seed precedent as the
+            // budget window above, through the same tuple seam: a mid-day
+            // restart continues the figures (the daily-budget incident's
+            // drive + top-files detail) instead of resetting them, and seeded
+            // chunks age out at their true time. Best-effort: a failing store
+            // degrades the detail to today's copy and never breaks detection.
+            try
+            {
+                engine.FeedAttributionChunks(
+                    _sqliteStore.GetFileMinutes(sinceMinuteUtc)
+                        .Select(r => (r.ProcessName,
+                                     DateTimeOffset.FromUnixTimeSeconds(r.MinuteUtc * 60),
+                                     r.FilePath,
+                                     r.Drive,
+                                     r.WriteBytes))
+                        .ToList());
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"[ssd-watchdog] attribution-window seed failed, starting fresh: {ex.Message}");
             }
         }
 
@@ -582,6 +605,22 @@ public partial class App : Application
             _deepScanController = new DeepScanController(
                 persistenceConfig, _sqliteStore, appConfig.DeepScan.Enabled);
             _deepScanController.StateChanged += OnDeepScanStateChanged;
+
+            // Ticket #25: the collector's committed attribution rows feed the
+            // engine's attribution window through this wiring - the engine
+            // stays Persistence-free (the rows arrive as plain tuples), and
+            // the window never disagrees with the persisted history because
+            // both see the same committed rows. The feed rides the commit
+            // cadence (best-effort attribution, like the figures themselves).
+            _deepScanController.RowsCommitted += rows =>
+                engine.FeedAttributionChunks(
+                    rows.Select(r => (r.ProcessName,
+                                     DateTimeOffset.FromUnixTimeSeconds(r.MinuteUtc * 60),
+                                     r.FilePath,
+                                     r.Drive,
+                                     r.WriteBytes))
+                        .ToList());
+
             _deepScanController.Start();
         }
 
@@ -777,6 +816,7 @@ public partial class App : Application
             live,
             engine.ProcessWriteTotals(),
             engine.IncidentTimeline(),
+            engine.ProcessAttributions(),
             _sqliteStore?.GetDriveDayHistory(DriveDayHistoryDays) ?? [],
             _sqliteStore?.GetSelfFootprintHistory() ?? [],
             engine.DeviceWearReports);

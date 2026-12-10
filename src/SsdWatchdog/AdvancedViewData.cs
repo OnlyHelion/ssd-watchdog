@@ -112,7 +112,7 @@ public sealed class AdvancedViewData
             NamedDevices = BuildNamedDevices(snapshot, smartEnableInProgress),
             Writers = BuildWriters(snapshot, leaderboardScale),
             LeaderboardScaleGbPerDay = leaderboardScale,
-            Incidents = BuildTimeline(snapshot.Timeline, softwareNoteFor),
+            Incidents = BuildTimeline(snapshot.Timeline, softwareNoteFor, snapshot.Attribution),
             Exposures = BuildExposures(snapshot.Result.Exposures),
             SelfFootprint = BuildSelfFootprint(snapshot),
         };
@@ -133,28 +133,49 @@ public sealed class AdvancedViewData
     /// <summary>
     /// The incident timeline rows (newest first - the engine's ordering), also
     /// used for the immediate refresh after a dismissal.
+    /// <paramref name="attribution"/> (ticket #25): the engine's attribution
+    /// projection - a daily-budget episode whose subject carries window data
+    /// gains the top volumes + top files detail lines; no data (deep scan off,
+    /// nothing in the window, or a non-budget episode) keeps today's
+    /// rendering.
     /// </summary>
     public static IReadOnlyList<IncidentRowViewModel> BuildTimeline(
         IReadOnlyList<IncidentEpisode> timeline,
-        Func<string?, string?> softwareNoteFor) =>
+        Func<string?, string?> softwareNoteFor,
+        IReadOnlyList<ProcessAttribution>? attribution = null) =>
         timeline
-            .Select(episode => new IncidentRowViewModel
+            .Select(episode =>
             {
-                IncidentId = episode.IncidentId,
-                TimeText = AdvancedViewCopy.FormatTimelineTime(episode.OpenedUtc),
-                DriveText = episode.Drive,
-                MetaPrefix = episode.Drive is { } drive
-                    ? $"{AdvancedViewCopy.FormatTimelineTime(episode.OpenedUtc)} · drive {drive}"
-                    : AdvancedViewCopy.FormatTimelineTime(episode.OpenedUtc),
-                KindText = AdvancedViewCopy.IncidentKindText(episode.Kind),
-                KindIsSignature = episode.Kind == IncidentKind.SignatureMatch,
-                SeverityWord = AdvancedViewCopy.IncidentSeverityWord(episode.Severity, episode.IsOpen),
-                SeverityBrushKey = SeverityBrushKey(episode),
-                DotBrushKey = SeverityBrushKey(episode),
-                Title = AdvancedViewCopy.IncidentTitle(episode, softwareNoteFor(episode.SignatureId)),
-                Body = AdvancedViewCopy.IncidentBody(episode),
-                LifecycleLine = AdvancedViewCopy.IncidentLifecycleLine(episode, AdvancedViewCopy.FormatTimelineTime),
-                IsOpen = episode.IsOpen,
+                // Ticket #25: the budget incident's detail looks its process's
+                // attribution up by the episode's subject (the join is
+                // case-insensitive, like every other process-name join in the
+                // app). Other kinds never enrich.
+                ProcessAttribution? budgetAttribution =
+                    episode.Kind == IncidentKind.DailyBudgetExceeded && attribution is not null
+                        ? attribution.FirstOrDefault(a => string.Equals(
+                            a.ProcessName, episode.Subject, StringComparison.OrdinalIgnoreCase))
+                        : null;
+
+                return new IncidentRowViewModel
+                {
+                    IncidentId = episode.IncidentId,
+                    TimeText = AdvancedViewCopy.FormatTimelineTime(episode.OpenedUtc),
+                    DriveText = episode.Drive,
+                    MetaPrefix = episode.Drive is { } drive
+                        ? $"{AdvancedViewCopy.FormatTimelineTime(episode.OpenedUtc)} · drive {drive}"
+                        : AdvancedViewCopy.FormatTimelineTime(episode.OpenedUtc),
+                    KindText = AdvancedViewCopy.IncidentKindText(episode.Kind),
+                    KindIsSignature = episode.Kind == IncidentKind.SignatureMatch,
+                    SeverityWord = AdvancedViewCopy.IncidentSeverityWord(episode.Severity, episode.IsOpen),
+                    SeverityBrushKey = SeverityBrushKey(episode),
+                    DotBrushKey = SeverityBrushKey(episode),
+                    Title = AdvancedViewCopy.IncidentTitle(episode, softwareNoteFor(episode.SignatureId)),
+                    Body = AdvancedViewCopy.IncidentBody(episode),
+                    VolumeDetail = AdvancedViewCopy.BudgetVolumeDetail(budgetAttribution),
+                    FileDetail = AdvancedViewCopy.BudgetFileDetail(budgetAttribution),
+                    LifecycleLine = AdvancedViewCopy.IncidentLifecycleLine(episode, AdvancedViewCopy.FormatTimelineTime),
+                    IsOpen = episode.IsOpen,
+                };
             })
             .ToList();
 
@@ -1037,6 +1058,21 @@ public sealed class IncidentRowViewModel
     public required string Title { get; init; }
 
     public required string Body { get; init; }
+
+    /// <summary>
+    /// The budget incident's volume line (ticket #25): the top volumes over
+    /// the rolling 24 h window, when the attribution window carries data for
+    /// the episode's subject; null otherwise (the row keeps today's
+    /// rendering - the no-data case falls back cleanly).
+    /// </summary>
+    public string? VolumeDetail { get; init; }
+
+    /// <summary>
+    /// The budget incident's file line (ticket #25): the top files over the
+    /// rolling 24 h window ("the log a driver rewrites every second"), when
+    /// the window carries data; null otherwise (see <see cref="VolumeDetail"/>).
+    /// </summary>
+    public string? FileDetail { get; init; }
 
     public required string LifecycleLine { get; init; }
 

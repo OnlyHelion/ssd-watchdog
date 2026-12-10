@@ -391,6 +391,51 @@ public static class AdvancedViewCopy
     public static string FormatTimelineTime(DateTimeOffset utc) =>
         utc.ToLocalTime().ToString("MMM d, HH:mm", CultureInfo.InvariantCulture);
 
+    // ---------- budget-incident attribution detail (ticket #25) ----------
+
+    /// <summary>
+    /// How many top volumes / top files a budget incident's detail shows: the
+    /// timeline row stays compact; the engine's projection carries the full
+    /// lists (the per-writer drill-down is #26's surface).
+    /// </summary>
+    public const int AttributionDetailTopCount = 3;
+
+    /// <summary>
+    /// The attribution figure's wording: GB above 1 GB, MB below, one decimal
+    /// (the honest units the footprint figures use), combined as "11.8 GB".
+    /// </summary>
+    public static string FormatAttributionBytes(long bytes) => bytes >= 1_000_000_000
+        ? $"{(bytes / 1_000_000_000.0).ToString("0.0", CultureInfo.InvariantCulture)} GB"
+        : $"{(bytes / 1_000_000.0).ToString("0.0", CultureInfo.InvariantCulture)} MB";
+
+    /// <summary>
+    /// The volume line of a daily-budget incident's detail (ticket #25): the
+    /// top volumes over the rolling 24 h window, biggest first. Null when the
+    /// window carries no volumes for the process - the row keeps today's copy
+    /// (the no-data case falls back cleanly). A null drive (a path with no
+    /// drive-letter root) renders as "unknown": attribution degrades to
+    /// unknown, never to a wrong drive.
+    /// </summary>
+    public static string? BudgetVolumeDetail(ProcessAttribution? attribution) =>
+        attribution is null || attribution.Volumes.Count == 0
+            ? null
+            : "Top volumes: " + string.Join(", ", attribution.Volumes
+                .Take(AttributionDetailTopCount)
+                .Select(v => $"{v.Drive ?? "unknown"} {FormatAttributionBytes(v.WriteBytes)}"));
+
+    /// <summary>
+    /// The file line of a daily-budget incident's detail (ticket #25): the
+    /// top files over the rolling 24 h window, biggest first - "the log a
+    /// driver rewrites every second" (user story 16). Null when the window
+    /// carries no files for the process - the row keeps today's copy.
+    /// </summary>
+    public static string? BudgetFileDetail(ProcessAttribution? attribution) =>
+        attribution is null || attribution.Files.Count == 0
+            ? null
+            : "Top files: " + string.Join(", ", attribution.Files
+                .Take(AttributionDetailTopCount)
+                .Select(f => $"{f.FilePath} {FormatAttributionBytes(f.WriteBytes)}"));
+
     // ---------- exposure panel ----------
 
     /// <summary>
