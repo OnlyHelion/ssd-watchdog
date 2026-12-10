@@ -216,6 +216,28 @@ public class SimpleViewCopyTests
             SimpleViewCopy.TrayTooltip(SimpleViewCopy.TrayStatus.KnownProblem, ["C:"]));
     }
 
+    // ---------- budget problems (ticket #27): drive mention, today's copy, discovery hint ----------
+
+    [Fact]
+    public void BudgetProblemDriveLineNamesTheTopDriveInPlainLanguage()
+    {
+        // The ticket's phrasing precedent: "chrome wrote 14 GB, mostly to E:"
+        // - the problem names the top drive, plain language, drive letters OK.
+        // The figure is the process's attributed total (GB above 1 GB, MB
+        // below, one decimal - the same units the attribution figures use).
+        Assert.Equal(
+            "chrome wrote 16.0 GB, mostly to E:",
+            SimpleViewCopy.BudgetProblemDriveLine("chrome", 16_000_000_000, "E:"));
+    }
+
+    [Fact]
+    public void BudgetProblemDriveLineFallsToMegabytesBelowAGigabyte()
+    {
+        Assert.Equal(
+            "backup wrote 512.3 MB, mostly to C:",
+            SimpleViewCopy.BudgetProblemDriveLine("backup", 512_300_000, "C:"));
+    }
+
     // ---------- plain-language rules over all copy ----------
 
     [Fact]

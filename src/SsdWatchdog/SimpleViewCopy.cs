@@ -192,6 +192,29 @@ public static class SimpleViewCopy
             ? $"Your {exposure.Software} is a version with a known problem."
             : $"Your {exposure.Software} is a version reported to cause this problem.";
 
+    // ---------- budget problems (ticket #27): drive mention, discovery hint ----------
+
+    /// <summary>
+    /// The drive mention of a budget problem WITH attribution data (ticket
+    /// #27, user story 17): the problem names the top drive in plain language
+    /// - the "chrome wrote 14 GB, mostly to E:" phrasing (the trailing colon
+    /// is the drive letter's own). The figure is the process's attributed
+    /// total over the rolling window, in the same units the attribution
+    /// figures use (GB above 1 GB, MB below, one decimal). Drive letters are
+    /// fine; no jargon.
+    /// </summary>
+    public static string BudgetProblemDriveLine(string process, long totalBytes, string drive) =>
+        $"{process} wrote {FormatAttributionBytes(totalBytes)}, mostly to {drive}";
+
+    /// <summary>
+    /// The attribution figure's wording, matching the Advanced timeline's
+    /// figures for the same data (GB above 1 GB, MB below, one decimal,
+    /// invariant - the honest units the footprint figures use).
+    /// </summary>
+    private static string FormatAttributionBytes(long bytes) => bytes >= 1_000_000_000
+        ? $"{(bytes / 1_000_000_000.0).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)} GB"
+        : $"{(bytes / 1_000_000.0).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)} MB";
+
     // ---------- ticket #6: Self-footprint footer ----------
 
     /// <summary>
