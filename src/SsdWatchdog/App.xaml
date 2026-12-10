@@ -193,6 +193,58 @@
             <Setter Property="Padding" Value="10,3" />
             <Setter Property="FontSize" Value="12" />
         </Style>
+        <!-- Window controls (ticket #36): the app's own min/max/close chips in
+             the bar that replaced the OS title bar. Flat icon chips - no
+             outline at rest (three outlined buttons beside the toggle would
+             crowd the bar) - the ghost family's hover tint lights the chip,
+             and the glyph is a 10 px vector stroke that follows the button's
+             Foreground, so one hover trigger themes both. Close joins the
+             red problem family on hover (red stays reserved for it,
+             ticket #4's rule); the tint's alpha follows the family's 0x38
+             hover convention. -->
+        <Style x:Key="WindowControlButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="{StaticResource MutedTextBrush}" />
+            <Setter Property="Width" Value="30" />
+            <Setter Property="Height" Value="26" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Chip" Background="{TemplateBinding Background}"
+                                CornerRadius="6">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter Property="Foreground" Value="{StaticResource PrimaryTextBrush}" />
+                                <Setter TargetName="Chip" Property="Background" Value="#1458A6FF" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <!-- The close chip: same geometry and hover shape as the others, red
+             family on hover. -->
+        <Style x:Key="WindowCloseButtonStyle" TargetType="Button" BasedOn="{StaticResource WindowControlButtonStyle}">
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Chip" Background="{TemplateBinding Background}"
+                                CornerRadius="6">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter Property="Foreground" Value="{StaticResource ProblemBrush}" />
+                                <Setter TargetName="Chip" Property="Background" Value="#38F85149" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
         <!-- In-progress spinner (ticket #12's refinement, the spinner round):
              the switched-off notice's small loading indicator - the user saw
              the Enable round trip go "static" after the UAC approval and
