@@ -13,7 +13,7 @@
     <ApplicationIcon>..\..\assets\ssd-watchdog.ico</ApplicationIcon>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <Version>0.1.0</Version>
+    <Version>0.2.0</Version>
     <Product>SSD Watchdog</Product>
     <Description>Watches what writes to your drives and tells you, in plain language, whether something is wrong.</Description>
     <!-- Self-contained single-file publish (ADR-0001): no .NET runtime needed on the target machine. -->
