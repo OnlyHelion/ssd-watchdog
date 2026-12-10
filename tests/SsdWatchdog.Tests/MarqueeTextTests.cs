@@ -23,6 +23,23 @@ public class MarqueeTextTests
     }
 
     [Fact]
+    public void TheOverflowGateAbsorbsNoiseButNotRealTruncation()
+    {
+        // Hand-check r5 (ticket #8): the gate must stay ABOVE sub-pixel
+        // layout noise and BELOW real truncation. The r4 spacing change left
+        // a genuinely-truncated name (ellipsis showing) 1.89 px over its
+        // slot; the old 2 px gate swallowed it and the name stopped rolling
+        // on hover. Measured case: natural 188.17 in a 186.28 slot.
+        Assert.InRange(MarqueeText.OverflowEpsilon, 0.0, 1.0);
+        Assert.True(
+            MarqueeText.OverflowFor(188.17, 186.28) > MarqueeText.OverflowEpsilon,
+            "a genuinely truncated name must open the hover gate");
+        Assert.True(
+            MarqueeText.OverflowFor(186.4, 186.28) < MarqueeText.OverflowEpsilon,
+            "sub-pixel rounding noise must not open the gate");
+    }
+
+    [Fact]
     public void TheRollStartsAtTheBeginningOfTheName()
     {
         // Hover enter: the text sits at the start (the static clipping state
