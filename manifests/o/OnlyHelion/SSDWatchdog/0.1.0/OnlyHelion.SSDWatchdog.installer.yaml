@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.12.0.schema.json
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.28.0.schema.json
 PackageIdentifier: OnlyHelion.SSDWatchdog
 PackageVersion: 0.1.0
 Platform:
@@ -13,8 +13,8 @@ Installers:
     Scope: user
     # Asset name produced by installer/ssd-watchdog.iss (OutputBaseFilename).
     InstallerUrl: https://github.com/OnlyHelion/ssd-watchdog/releases/download/v0.1.0/SSDWatchdog-0.1.0-setup.exe
-    # PREPARED, NOT SUBMITTED: replace with the real hash from the release's
-    # SHA256SUMS.txt (or let wingetcreate recompute it) before submitting.
-    InstallerSha256: REPLACE_WITH_SHA256_FROM_RELEASE_SHA256SUMS_TXT
+    # Hash from the release's SHA256SUMS.txt (the AUMID-stamped installer
+    # replaced the original v0.1.0 setup.exe asset on 2026-12-10).
+    InstallerSha256: dbe621bc6fdb084af6dbc6f7aeec696495e828551f501095d7d84fd25ba71455
 ManifestType: installer
-ManifestVersion: 1.12.0
+ManifestVersion: 1.28.0

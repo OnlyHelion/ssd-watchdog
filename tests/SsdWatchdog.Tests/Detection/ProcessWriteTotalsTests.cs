@@ -139,4 +139,47 @@ public class ProcessWriteTotalsTests
         var entry = Assert.Single(totals);
         Assert.Equal(1_000_000_000, entry.WriteBytes, precision: 3); // only the pre-gap chunk
     }
+
+    // ---------- mid-day restart: the seeded rolling window (0.1.1) ----------
+
+    [Fact]
+    public void SeededRollupRowsContinueTheWindowAfterARestart()
+    {
+        // The leaderboard's copy says "last 24 hours", but the window was
+        // in-memory only: a mid-day restart reset it to zero. Seeded rows
+        // (the previous run's flushed process-minute rollups) continue the
+        // day's figure instead; chunks carry their true minute stamps, so
+        // they age out at their real time.
+        var h = new EngineHarness();
+
+        h.Engine.SeedBudgetChunks(
+        [
+            ("chrome", h.Clock.Now.AddMinutes(-30), 500_000_000),
+            ("backup.exe", h.Clock.Now.AddMinutes(-90), 200_000_000),
+        ]);
+
+        var totals = h.Engine.ProcessWriteTotals();
+
+        Assert.Equal(2, totals.Count);
+        Assert.Equal("chrome", totals[0].ProcessName);
+        Assert.Equal(500_000_000, totals[0].WriteBytes, precision: 3);
+        Assert.Equal("backup.exe", totals[1].ProcessName);
+        Assert.Equal(200_000_000, totals[1].WriteBytes, precision: 3);
+    }
+
+    [Fact]
+    public void SeededOverBudgetWriterTripsTheBudgetRuleOnTheFirstTick()
+    {
+        // The deeper half of the seed: the daily budget is an absolute
+        // allowance over the rolling window, so a writer already over budget
+        // BEFORE the restart must trip on the first tick, not start from zero.
+        var config = new DetectionConfig { DailyBudgetBytes = 1_000_000_000 };
+        var h = new EngineHarness(config: config);
+
+        h.Engine.SeedBudgetChunks([("chrome", h.Clock.Now.AddMinutes(-10), 2_000_000_000)]);
+        h.Tick(processes: [new ProcessWriteRate("chrome", 10_000_000)]);
+
+        var incident = Assert.Single(h.AllIncidents, i => i.Kind == IncidentKind.DailyBudgetExceeded);
+        Assert.Equal("daily-budget:chrome", incident.Id);
+    }
 }
