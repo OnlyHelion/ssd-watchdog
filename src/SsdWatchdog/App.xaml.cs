@@ -64,8 +64,17 @@ public partial class App : Application
     private IStartWithWindowsEntry _startWithWindows = null!;
     private FirstRunStartupOffer _firstRunOffer = null!;
     private GitHubReleasesFeed? _releaseFeed;
+    private HttpClient? _updateHandoffHttp;
     private readonly CancellationTokenSource _shutdownCts = new();
     private bool _updateCheckInFlight;
+
+    /// <summary>
+    /// The check behind the currently-shown update notice (ticket #28): the
+    /// handoff downloads from its tag, launches its verified installer, and
+    /// falls back to its release page. Set when the notice shows; the notice
+    /// itself owns the visible state.
+    /// </summary>
+    private UpdateCheck? _pendingUpdateCheck;
 
     /// <summary>The installed version as a plain string, e.g. "0.1.0" (from the assembly version).</summary>
     private static string AppVersion =>
@@ -122,6 +131,11 @@ public partial class App : Application
         _releaseFeed = new GitHubReleasesFeed(
             new HttpClient { Timeout = TimeSpan.FromSeconds(15) },
             AppVersion);
+
+        // The update handoff's download client (ticket #28): the installer
+        // asset is far larger than any API reply, so the timeout is generous.
+        // The check's own client above stays the check's.
+        _updateHandoffHttp = new HttpClient { Timeout = TimeSpan.FromMinutes(5) };
         _ = CheckForUpdatesAsync(manual: false, startupDelay: StartupCheckDelay);
 
         // First run: offer the start-with-Windows toggle, exactly once.
@@ -217,6 +231,12 @@ public partial class App : Application
         // the ONE elevated path in the app. A cancelled UAC prompt changes
         // nothing - no re-read, and never an automatic retry of the elevation.
         mainWindow.SmartEnableRequested += HandleSmartEnableRequested;
+
+        // The update notice's Update action (ticket #28): the App owns the
+        // handoff - winget upgrade, or download + verify + launch. The app
+        // never patches itself; a verification failure falls back to the
+        // release page, and nothing is ever retried automatically.
+        mainWindow.UpdateActionRequested += HandleUpdateActionRequested;
 
         // Allowlist path verification (ticket #7): resolves image paths only
         // for candidates matching a path-bearing allowlist entry; a no-op
@@ -535,6 +555,8 @@ public partial class App : Application
     /// notice only when there is something to say. Everything else - rate
     /// limits, offline, no releases yet, already up to date on a startup check -
     /// stays silent (spec: a notice, never a nag, never an error, never a patch).
+    /// Ticket #28: when there IS an update, a read-only winget probe decides
+    /// which action the notice offers (pure <see cref="UpdateActionSelector"/>).
     /// </summary>
     private async Task CheckForUpdatesAsync(bool manual, TimeSpan? startupDelay = null)
     {
@@ -557,10 +579,24 @@ public partial class App : Application
                 return;
             }
 
+            // Ticket #28: the action probe runs only when there IS an update
+            // to offer - an offline or up-to-date check never touches winget.
+            UpdateActionKind? action = null;
+            if (check.Outcome == UpdateCheckOutcome.UpdateAvailable)
+            {
+                var presence = await WingetUpdater.DetectPresenceAsync(_shutdownCts.Token);
+                if (_shutdownCts.IsCancellationRequested)
+                {
+                    return;
+                }
+
+                action = UpdateActionSelector.Select(check.Outcome, presence);
+            }
+
             var window = _mainWindow;
             if (window is not null && !window.Dispatcher.HasShutdownFinished)
             {
-                _ = window.Dispatcher.BeginInvoke(() => ShowUpdateCheckResult(check, manual));
+                _ = window.Dispatcher.BeginInvoke(() => ShowUpdateCheckResult(check, manual, action));
             }
         }
         catch (OperationCanceledException)
@@ -573,19 +609,106 @@ public partial class App : Application
         }
     }
 
-    private void ShowUpdateCheckResult(UpdateCheck check, bool manual)
+    private void ShowUpdateCheckResult(UpdateCheck check, bool manual, UpdateActionKind? action)
     {
         switch (check.Outcome)
         {
             case UpdateCheckOutcome.UpdateAvailable:
-                _mainWindow?.ShowUpdateNotice(check.LatestVersion, check.ReleaseUrl);
+                _pendingUpdateCheck = check;
+                _mainWindow?.ShowUpdateNotice(check.LatestVersion, check.ReleaseUrl, action);
                 break;
 
             case UpdateCheckOutcome.UpToDate when manual:
+                _pendingUpdateCheck = null;
                 _mainWindow?.ShowUpToDateNotice();
                 break;
 
             // UpToDate on a startup check, and every Unavailable: stay silent.
+        }
+    }
+
+    /// <summary>
+    /// Ticket #28: the notice's [Update] button raised the pure selector's
+    /// action. The winget handoff runs in a visible console window - the user
+    /// watches it; anything but a clean launch degrades to the download path
+    /// (winget may have vanished since the probe). The download path verifies
+    /// against the published sums before it launches; the app never patches
+    /// itself and never retries a cancelled or failed handoff automatically.
+    /// </summary>
+    private void HandleUpdateActionRequested(UpdateActionKind action)
+    {
+        if (_pendingUpdateCheck is not { } check || check.TagName is null || check.LatestVersion is null)
+        {
+            // No notice on the table: nothing to hand off.
+            return;
+        }
+
+        if (action == UpdateActionKind.WingetUpgrade &&
+            WingetUpdater.LaunchUpgrade() == HandoffLaunchOutcome.Launched)
+        {
+            return;
+        }
+
+        _ = RunDownloadHandoffAsync(check);
+    }
+
+    /// <summary>
+    /// Ticket #28's download handoff: say "downloading", download + verify
+    /// (adapters, manual-verified only), then launch the verified installer -
+    /// or fall back to the release page with honest copy. Any non-verified
+    /// outcome is the fallback; never a blind launch.
+    /// </summary>
+    private async Task RunDownloadHandoffAsync(UpdateCheck check)
+    {
+        if (_updateHandoffHttp is null || check.TagName is null || check.LatestVersion is null)
+        {
+            return;
+        }
+
+        _mainWindow?.ShowUpdateDownloading(check.LatestVersion);
+        try
+        {
+            var result = await UpdateHandoff.DownloadAndVerifyAsync(
+                check.TagName, check.LatestVersion, _updateHandoffHttp, _shutdownCts.Token);
+
+            if (_shutdownCts.IsCancellationRequested)
+            {
+                return; // app shutting down: silence, like every other non-answer
+            }
+
+            if (result.Outcome == InstallerHandoffOutcome.Verified && result.InstallerPath is not null)
+            {
+                // Launched: the user-confirmed installer takes over (SmartScreen/
+                // UAC are theirs). Cancelled or failed: nothing changed. Either
+                // way the notice returns to the plain "available" state - the
+                // user may retry by clicking; the app never retries itself.
+                UpdateHandoff.LaunchInstaller(result.InstallerPath);
+                _mainWindow?.RestoreUpdateNotice();
+                return;
+            }
+
+            // Not verified (or not downloadable): the v1 fallback - open the
+            // release page and say so.
+            _mainWindow?.ShowUpdateVerificationFailed();
+            OpenReleasePage(check.ReleaseUrl);
+        }
+        catch (OperationCanceledException)
+        {
+            // App shutting down mid-handoff: silence.
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"[ssd-watchdog] update handoff failed: {ex.Message}");
+            _mainWindow?.ShowUpdateVerificationFailed();
+            OpenReleasePage(check.ReleaseUrl);
+        }
+    }
+
+    private static void OpenReleasePage(string? releaseUrl)
+    {
+        if (!string.IsNullOrEmpty(releaseUrl))
+        {
+            Process.Start(new ProcessStartInfo(releaseUrl) { UseShellExecute = true });
         }
     }
 
