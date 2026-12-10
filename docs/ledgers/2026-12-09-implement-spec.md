@@ -7,3 +7,7 @@
 - Publishing ON HOLD: merge to main + push, tag v0.1.0 + GitHub Release, winget submission - all await the user's explicit approval.
 - Machine state: E: (/dev/sdb) left SMART-disabled at user request for live notice/spinner testing; re-enable with elevated `smartctl -s on /dev/sdb -d ata` or the app's Enable button.
 - Optional follow-ups unchanged: dependency-review required check (repo settings), installer AUMID stamp, ADR-0001 RAM estimate note.
+
+## Hand-check follow-up - #2 header unify + "Simple view" button (fixer, handcheck/header-unify2 @ df80c0f, merged b417a3e)
+- Both headers show the SAME tagline ("keeps an eye on what writes to your drives", single XAML binding); the Advanced "HISTORY & WEAR - <ts>" line is gone (HistoryWearSubLabel deleted from the copy seam - zero refs). Advanced's right button reads "Simple view" (Content + UIA Name equal the visible label; HelpText stays the way-back description). RefreshHeaderSubLine + per-view sub-line machinery removed.
+- 458/458 tests; UIA + PrintWindow green in both views + round trip + restart persistence; config byte-exact.
