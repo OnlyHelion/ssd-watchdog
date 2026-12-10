@@ -27,7 +27,10 @@ public class SimpleViewPlaceholderTests
         SsdWatchdog.Startup.FirstRunCopy.LaterHint,
         SsdWatchdog.Updates.UpdateCopy.AvailableFormat,
         SsdWatchdog.Updates.UpdateCopy.UpToDate,
-        SsdWatchdog.Updates.UpdateCopy.ViewReleaseButton,
+        // Ticket #28 copy: the notice's action button + the handoff states.
+        SsdWatchdog.Updates.UpdateCopy.UpdateButton,
+        SsdWatchdog.Updates.UpdateCopy.DownloadingFormat,
+        SsdWatchdog.Updates.UpdateCopy.VerificationFailed,
     ];
 
     [Fact]
@@ -60,5 +63,17 @@ public class SimpleViewPlaceholderTests
     public void FooterStatesThePrivacyStanceInPlainLanguage()
     {
         Assert.Contains("leaves your PC", SimpleViewPlaceholder.FooterLine, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void UpdateNoticeCopyCarriesTheActionAndItsStates()
+    {
+        // Ticket #28: the notice's button offers the action (winget upgrade
+        // or the verified installer download) under one plain label; while
+        // the download runs the notice says so (version placeholder); a
+        // verification failure says where the user lands instead.
+        Assert.Equal("Update", SsdWatchdog.Updates.UpdateCopy.UpdateButton);
+        Assert.Contains("{0}", SsdWatchdog.Updates.UpdateCopy.DownloadingFormat);
+        Assert.Contains("release page", SsdWatchdog.Updates.UpdateCopy.VerificationFailed, StringComparison.OrdinalIgnoreCase);
     }
 }
