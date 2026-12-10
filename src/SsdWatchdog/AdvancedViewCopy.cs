@@ -403,10 +403,12 @@ public static class AdvancedViewCopy
     /// <summary>
     /// The attribution figure's wording: GB above 1 GB, MB below, one decimal
     /// (the honest units the footprint figures use), combined as "11.8 GB".
+    /// ONE shared formatter for both surfaces (the SignatureNote precedent,
+    /// code-review finding): the Simple view's drive mention renders the same
+    /// figure through the same helper (<see cref="AttributionFigures"/>), so
+    /// the two views can never drift.
     /// </summary>
-    public static string FormatAttributionBytes(long bytes) => bytes >= 1_000_000_000
-        ? $"{(bytes / 1_000_000_000.0).ToString("0.0", CultureInfo.InvariantCulture)} GB"
-        : $"{(bytes / 1_000_000.0).ToString("0.0", CultureInfo.InvariantCulture)} MB";
+    public static string FormatAttributionBytes(long bytes) => AttributionFigures.Format(bytes);
 
     /// <summary>
     /// The volume line of a daily-budget incident's detail (ticket #25): the
