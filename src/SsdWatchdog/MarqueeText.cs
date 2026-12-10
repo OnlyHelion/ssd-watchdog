@@ -20,7 +20,13 @@ namespace SsdWatchdog;
 ///   caught mid-roll at rest - round 1's continuous roll froze wherever the
 ///   clock happened to be, clipping the name at both ends ("amsung SSD 860
 ///   EVO 500G"); the static state now always shows the name's start,
-///   ellipsised.
+///   ellipsised. Hand-check r5b (ticket #8) makes this a structural
+///   guarantee: <see cref="SetMode"/> is the single point where the mode
+///   and the inner TextBlock's trimming move together, so the rest state
+///   can never render untrimmed - whatever the geometry, at rest the name
+///   trims at a character boundary with an ellipsis, never a mid-glyph
+///   hard clip (the clip - <see cref="ClipToBounds"/> - only ever bites
+///   mid-roll, when the full text is deliberately shown).
 /// - Rolling (hover, and only when the name overflows): the roll starts at
 ///   the beginning, runs left at <see cref="PixelsPerSecond"/>, and holds at
 ///   the end for as long as the hover lasts. One calm pass per hover.
@@ -177,10 +183,9 @@ public class MarqueeText : Border
             return;
         }
 
-        _mode = Mode.Rolling;
+        SetMode(Mode.Rolling);
         _rollStartedUtc = DateTime.UtcNow;
         _shift.X = 0;
-        _text.TextTrimming = TextTrimming.None;
         StartTimer();
     }
 
@@ -198,7 +203,7 @@ public class MarqueeText : Border
 
         if (_mode == Mode.Rolling && _shift.X < -OverflowEpsilon)
         {
-            _mode = Mode.Returning;
+            SetMode(Mode.Returning);
             _returnFromX = _shift.X;
             _returnStartedUtc = DateTime.UtcNow;
             return; // the timer keeps running until the glide finishes
@@ -207,12 +212,29 @@ public class MarqueeText : Border
         GoStatic();
     }
 
+    /// <summary>
+    /// The single point where the mode and the inner TextBlock's trimming
+    /// move together (hand-check r5b, ticket #8): Static is the only state
+    /// that trims at rest - <see cref="TextTrimming.CharacterEllipsis"/>,
+    /// trimming at a character boundary, never a mid-glyph hard clip. Rolling
+    /// and Returning show the full text (the roll reveals the tail; the
+    /// ease-back glides home untrimmed) and end in <see cref="GoStatic"/>,
+    /// which restores the rest trim. Routing every transition through here
+    /// makes "rest = ellipsised" structural rather than a convention.
+    /// </summary>
+    private void SetMode(Mode mode)
+    {
+        _mode = mode;
+        _text.TextTrimming = mode == Mode.Static
+            ? TextTrimming.CharacterEllipsis
+            : TextTrimming.None;
+    }
+
     /// <summary>Back to the resting state: start position, trimmed, timer off.</summary>
     private void GoStatic()
     {
-        _mode = Mode.Static;
+        SetMode(Mode.Static);
         _shift.X = 0;
-        _text.TextTrimming = TextTrimming.CharacterEllipsis;
         StopTimer();
     }
 
@@ -224,7 +246,12 @@ public class MarqueeText : Border
     /// </summary>
     private void RecomputeOverflow()
     {
-        if (!IsLoaded || ActualWidth <= 0 || string.IsNullOrEmpty(Text))
+        // The slot is the gate: with no arranged width there is nothing to
+        // overflow (an element that was never arranged has ActualWidth 0,
+        // loaded or not - hand-check r5b relaxed the former !IsLoaded check,
+        // which only ever duplicated this condition, so a directly-arranged
+        // element - the unit tests' harness - recomputes too).
+        if (ActualWidth <= 0 || string.IsNullOrEmpty(Text))
         {
             _overflow = 0;
             if (_mode != Mode.Static)
@@ -339,4 +366,19 @@ public class MarqueeText : Border
         double remaining = 1.0 - t;
         return fromX * remaining * remaining;
     }
+
+    // ---------- test seams (hand-check r5b, ticket #8) ----------
+
+    /// <summary>
+    /// The inner TextBlock that renders (and at rest trims) the name - the
+    /// seam the rest-invariant tests read the trimming mode from.
+    /// </summary>
+    internal TextBlock InnerText => _text;
+
+    /// <summary>
+    /// Drives one timer tick synchronously. The dispatcher timer needs a
+    /// message pump to tick on its own; a unit test advances the roll /
+    /// return phase by hand instead (with real elapsed time between calls).
+    /// </summary>
+    internal void TickForTesting() => OnTick(this, EventArgs.Empty);
 }

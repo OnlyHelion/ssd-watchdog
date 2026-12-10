@@ -28,6 +28,13 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Test seam (hand-check r5b, ticket #8): MarqueeText's static-ellipsis
+         rest invariant is pinned by SsdWatchdog.Tests (internal seams only -
+         nothing new on the public API surface). -->
+    <InternalsVisibleTo Include="SsdWatchdog.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- smartmontools 7.5 bundle (ticket #5): GPL-2.0-or-later, UNMODIFIED, in a
          subfolder beside the exe in build/publish output (smartctl reads drivedb.h
          from its own directory; the -nc GUI-subsystem variant never flashes a

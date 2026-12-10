@@ -1,3 +1,8 @@
+using System.Runtime.ExceptionServices;
+using System.Threading;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
 using SsdWatchdog;
 using Xunit;
 
@@ -119,5 +124,149 @@ public class MarqueeTextTests
     {
         Assert.Equal(0, MarqueeText.ReturnOffset(-60, 0.1, 0));
         Assert.Equal(0, MarqueeText.ReturnOffset(-60, 0.1, -1));
+    }
+
+    // ---------- hand-check r5b (ticket #8): the static-ellipsis safety net ----------
+    //
+    // The user's report: a borderline name ("Samsung SSD 990 EVO Plus 2TB")
+    // clipped at the slot edge instead of fitting. Two guarantees follow:
+    // (1) the card head reclaims enough px that borderline names FIT at the
+    // default geometry (verified by measurement, not by these tests - font
+    // metrics are not unit-testable); (2) whatever the geometry, the REST
+    // state always trims at a character boundary with an ellipsis - never a
+    // mid-glyph hard clip. The tests below pin (2) on a real control: the
+    // inner TextBlock carries TextTrimming.CharacterEllipsis at rest, the
+    // hover roll (and its ease-back) is the only untrimmed state, and every
+    // path home ends trimmed again. WPF elements need an STA thread.
+
+    private static void RunOnStaThread(Action action)
+    {
+        Exception? failure = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                action();
+            }
+            catch (Exception ex)
+            {
+                failure = ex;
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+        if (failure != null)
+        {
+            ExceptionDispatchInfo.Capture(failure).Throw();
+        }
+    }
+
+    [Fact]
+    public void TheRestStateTrimsAtCharacterBoundaryWithAnEllipsis()
+    {
+        RunOnStaThread(() =>
+        {
+            var marquee = new MarqueeText { Text = "Samsung SSD 990 EVO Plus 2TB" };
+
+            // At rest the inner TextBlock trims with the character ellipsis
+            // (no wrap: a hard clip mid-glyph is the failure mode to pin out).
+            Assert.Equal(TextTrimming.CharacterEllipsis, marquee.InnerText.TextTrimming);
+            Assert.Equal(TextWrapping.NoWrap, marquee.InnerText.TextWrapping);
+        });
+    }
+
+    [Fact]
+    public void TextChangesNeverLeaveTheRestStateUntrimmed()
+    {
+        RunOnStaThread(() =>
+        {
+            var marquee = new MarqueeText();
+            marquee.Text = "Samsung SSD 990 EVO Plus 2TB";
+            Assert.Equal(TextTrimming.CharacterEllipsis, marquee.InnerText.TextTrimming);
+
+            marquee.Text = "";
+            Assert.Equal(TextTrimming.CharacterEllipsis, marquee.InnerText.TextTrimming);
+
+            marquee.Text = "An extremely long model name that overflows any slot imaginable";
+            Assert.Equal(TextTrimming.CharacterEllipsis, marquee.InnerText.TextTrimming);
+        });
+    }
+
+    [Fact]
+    public void HoverOnAFittingNameStaysTrimmedAndStill()
+    {
+        RunOnStaThread(() =>
+        {
+            // No explicit Width: the arrange rect alone drives the slot size,
+            // exactly as a grid column arranges the marquee.
+            var marquee = new MarqueeText { Text = "Samsung SSD 990 EVO Plus 2TB" };
+            marquee.Measure(new Size(400, 24));
+            marquee.Arrange(new Rect(0, 0, 400, 24)); // the name fits the slot
+
+            // Hover a name that fits: the gate stays closed - the rest trim
+            // is never dropped for a name with nothing to reveal.
+            marquee.BeginHoverRoll();
+            Assert.Equal(TextTrimming.CharacterEllipsis, marquee.InnerText.TextTrimming);
+
+            marquee.EndHoverRoll();
+            Assert.Equal(TextTrimming.CharacterEllipsis, marquee.InnerText.TextTrimming);
+        });
+    }
+
+    [Fact]
+    public void TheHoverRollCycleEndsBackAtTheEllipsisTrim()
+    {
+        RunOnStaThread(() =>
+        {
+            var marquee = new MarqueeText
+            {
+                Text = "Samsung SSD 990 EVO Plus 2TB - an extremely long model name",
+            };
+            marquee.Measure(new Size(120, 24));
+            marquee.Arrange(new Rect(0, 0, 120, 24)); // slot 120 -> overflows
+
+            // Hover an overflowing name: the roll opens - the full text is
+            // shown untrimmed (that is the reveal; the clip carries it).
+            marquee.BeginHoverRoll();
+            Assert.Equal(TextTrimming.None, marquee.InnerText.TextTrimming);
+
+            // Let the roll move, then leave: the ease-back glides home
+            // untrimmed...
+            Thread.Sleep(60);
+            marquee.TickForTesting();
+            marquee.EndHoverRoll();
+            Assert.Equal(TextTrimming.None, marquee.InnerText.TextTrimming);
+
+            // ...and once home (the return duration has passed), the rest
+            // trim is back - the cycle never parks untrimmed.
+            Thread.Sleep(300);
+            marquee.TickForTesting();
+            Assert.Equal(TextTrimming.CharacterEllipsis, marquee.InnerText.TextTrimming);
+        });
+    }
+
+    [Fact]
+    public void AGeometryChangeThatMakesTheNameFitClosesTheGateAndRetrim()
+    {
+        RunOnStaThread(() =>
+        {
+            var marquee = new MarqueeText { Text = "Samsung SSD 990 EVO Plus 2TB" };
+            marquee.Measure(new Size(120, 24));
+            marquee.Arrange(new Rect(0, 0, 120, 24)); // overflows
+
+            marquee.BeginHoverRoll();
+            Assert.Equal(TextTrimming.None, marquee.InnerText.TextTrimming); // rolling
+
+            // The window widens (resize re-arranges the card): the layout
+            // pass raises SizeChanged and the control recomputes by itself -
+            // the name now fits, so the rest trim returns at once, even
+            // mid-roll. (A directly-arranged element needs the explicit
+            // UpdateLayout to run that layout pass - a real window does it
+            // for free.)
+            marquee.Arrange(new Rect(0, 0, 400, 24));
+            marquee.UpdateLayout();
+            Assert.Equal(TextTrimming.CharacterEllipsis, marquee.InnerText.TextTrimming);
+        });
     }
 }
