@@ -1,4 +1,8 @@
 using System.ComponentModel;
+using System.Diagnostics;
+using System.IO;
+using System.Net.Http;
+using System.Security.Cryptography;
 
 namespace SsdWatchdog.Updates;
 
@@ -115,4 +119,173 @@ public static class UpdateHandoff
         Win32Exception { NativeErrorCode: Win32ErrorCancelled } => HandoffLaunchOutcome.Cancelled,
         _ => HandoffLaunchOutcome.Failed,
     };
+
+    // ---------- adapters (manual-verified only - no test ever downloads,
+    // hashes a release, or launches an installer; the UAC precedent) ----------
+
+    /// <summary>
+    /// Where a handoff download lands: the app's temp folder, not the app's
+    /// data folder - a downloaded installer is transient work, and the next
+    /// handoff simply overwrites it.
+    /// </summary>
+    public static string DownloadFolder =>
+        Path.Combine(Path.GetTempPath(), "SSD Watchdog", "updates");
+
+    /// <summary>
+    /// Adapter: fetches the release installer asset and the release's
+    /// SHA256SUMS.txt into <see cref="DownloadFolder"/>, hashes the download,
+    /// and decides with the PURE <see cref="Verify"/>. Only
+    /// <see cref="InstallerHandoffOutcome.Verified"/> comes back launch-ready;
+    /// every other outcome sends the caller to the release page (ticket
+    /// #28's fallback). An app-shutdown cancellation propagates; anything
+    /// else fails the attempt honestly.
+    /// </summary>
+    public static async Task<InstallerHandoffResult> DownloadAndVerifyAsync(
+        string tag,
+        string version,
+        HttpClient http,
+        CancellationToken cancellationToken)
+    {
+        var assetName = InstallerAssetName(version);
+        var installerPath = Path.Combine(DownloadFolder, assetName);
+        var sumsPath = Path.Combine(DownloadFolder, "SHA256SUMS.txt");
+
+        try
+        {
+            Directory.CreateDirectory(DownloadFolder);
+
+            // The installer first: a failed download never touches the sums.
+            if (!await DownloadToFileAsync(http, AssetDownloadUrl(tag, assetName), installerPath, cancellationToken))
+            {
+                return new InstallerHandoffResult(InstallerHandoffOutcome.DownloadFailed, null);
+            }
+
+            // The sums: unobtainable fails closed (SumsUnavailable), never a
+            // blind launch.
+            if (!await DownloadToFileAsync(http, SumsDownloadUrl(tag), sumsPath, cancellationToken))
+            {
+                return new InstallerHandoffResult(InstallerHandoffOutcome.SumsUnavailable, installerPath);
+            }
+
+            Sha256Sums? sums;
+            using (var reader = new StreamReader(sumsPath))
+            {
+                var sumsText = await reader.ReadToEndAsync(cancellationToken);
+                sums = Sha256Sums.TryParse(sumsText, out var parsed) ? parsed : null;
+            }
+
+            var computedHash = await ComputeSha256Async(installerPath, cancellationToken);
+            var verification = Verify(assetName, computedHash, sums);
+            return new InstallerHandoffResult(
+                verification switch
+                {
+                    InstallerVerification.Verified => InstallerHandoffOutcome.Verified,
+                    InstallerVerification.HashMismatch => InstallerHandoffOutcome.HashMismatch,
+                    _ => InstallerHandoffOutcome.SumsUnavailable,
+                },
+                installerPath);
+        }
+        catch (OperationCanceledException)
+        {
+            // App shutting down mid-download: propagate - the caller stays silent.
+            throw;
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"[ssd-watchdog] update handoff download/verify failed: {ex.Message}");
+            return new InstallerHandoffResult(InstallerHandoffOutcome.DownloadFailed, null);
+        }
+    }
+
+    /// <summary>
+    /// Adapter: launches the VERIFIED installer. No runas verb - the
+    /// installer is per-user; SmartScreen and any UAC prompt are the user's
+    /// to confirm (ticket #28: the app never patches itself). Never throws:
+    /// the outcome is classified, the UAC-cancel branch included, and the
+    /// caller treats anything but <see cref="HandoffLaunchOutcome.Launched"/>
+    /// as "nothing changed" (the user may retry by clicking; the app never
+    /// retries automatically).
+    /// </summary>
+    public static HandoffLaunchOutcome LaunchInstaller(string installerPath)
+    {
+        try
+        {
+            using Process? process = Process.Start(new ProcessStartInfo
+            {
+                FileName = installerPath,
+                UseShellExecute = true,
+            });
+            return HandoffLaunchOutcome.Launched;
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"[ssd-watchdog] verified installer launch failed: {ex.Message}");
+            return ClassifyLaunchOutcome(ex);
+        }
+    }
+
+    private static async Task<bool> DownloadToFileAsync(
+        HttpClient http,
+        string url,
+        string destinationPath,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var response = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+            if (!response.IsSuccessStatusCode)
+            {
+                // 404 (asset missing), 403/429 (rate limit), 5xx: fail this attempt.
+                return false;
+            }
+
+            await using var source = await response.Content.ReadAsStreamAsync(cancellationToken);
+            await using var target = File.Create(destinationPath);
+            await source.CopyToAsync(target, cancellationToken);
+            return true;
+        }
+        catch (HttpRequestException)
+        {
+            // Offline at click time, DNS, reset: the caller falls back to the release page.
+            return false;
+        }
+        catch (TaskCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            // The HttpClient's timeout, not an app shutdown: fail the attempt.
+            return false;
+        }
+    }
+
+    private static async Task<string> ComputeSha256Async(string filePath, CancellationToken cancellationToken)
+    {
+        await using var stream = File.OpenRead(filePath);
+        return Convert.ToHexStringLower(await SHA256.HashDataAsync(stream, cancellationToken));
+    }
 }
+
+/// <summary>
+/// The outcome of one download-and-verify attempt for the release installer
+/// (ticket #28). Only <see cref="Verified"/> earns the launch; every other
+/// outcome falls back to opening the release page - never a blind launch.
+/// </summary>
+public enum InstallerHandoffOutcome
+{
+    /// <summary>Downloaded and verified against the published sums - launch-ready.</summary>
+    Verified,
+
+    /// <summary>The download itself failed (offline at click time, 404, ...).</summary>
+    DownloadFailed,
+
+    /// <summary>Downloaded, but the hash does not match the published sum: do NOT launch.</summary>
+    HashMismatch,
+
+    /// <summary>The published sums could not be obtained or parsed, or do not
+    /// list the asset (fail-closed): do NOT launch.</summary>
+    SumsUnavailable,
+}
+
+/// <summary>
+/// One download-and-verify attempt's result (ticket #28): the outcome plus,
+/// when the installer was downloaded, the file it landed in.
+/// </summary>
+public sealed record InstallerHandoffResult(InstallerHandoffOutcome Outcome, string? InstallerPath);

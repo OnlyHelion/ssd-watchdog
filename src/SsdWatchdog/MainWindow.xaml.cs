@@ -63,6 +63,8 @@ public partial class MainWindow : Window
 
     private bool _allowClose;
     private string? _updateReleaseUrl;
+    private string? _updateVersion;
+    private UpdateActionKind? _updateAction;
     private bool _updateNoticeShown;
     private UiSnapshot? _lastSnapshot;
     private ViewMode _viewMode = ViewMode.Simple;
@@ -119,6 +121,15 @@ public partial class MainWindow : Window
     /// single post-enable re-read.
     /// </summary>
     public event Action<SmartEnableRequest>? SmartEnableRequested;
+
+    /// <summary>
+    /// Raised when the user clicks the update notice's [Update] button
+    /// (ticket #28's update handoff), carrying the action the pure selector
+    /// picked for this notice. The App owns the handoff: winget upgrade, or
+    /// download + verify + launch. The app never patches itself; a
+    /// verification failure falls back to the release page.
+    /// </summary>
+    public event Action<UpdateActionKind>? UpdateActionRequested;
 
     private Func<string, bool> _smartEnableInProgress = _ => false;
 
@@ -405,20 +416,24 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
-    /// Show the "new version available" notice (ticket 9). The spec allows a
-    /// notice only - never an update action - so the button opens the release
-    /// page in the browser and nothing else happens. The notice belongs to
+    /// Show the "new version available" notice (ticket 9, action extended by
+    /// ticket #28). The button offers the action the App's pure selector
+    /// picked (winget upgrade, or download + verify + launch) - shown only
+    /// when there IS one to offer; v1's "View release" click is now the
+    /// handoff's FAILURE fallback, owned by the App. The notice belongs to
     /// the Simple view's chrome; in the Advanced view it waits until the
     /// round trip back.
     /// </summary>
-    public void ShowUpdateNotice(string? version, string? releaseUrl)
+    public void ShowUpdateNotice(string? version, string? releaseUrl, UpdateActionKind? action)
     {
+        _updateVersion = version;
         _updateReleaseUrl = releaseUrl;
+        _updateAction = action;
         _updateNoticeShown = true;
         UpdateNoticeText.Text = string.Format(UpdateCopy.AvailableFormat, version);
-        UpdateNoticeButton.Visibility = string.IsNullOrEmpty(releaseUrl)
-            ? Visibility.Collapsed
-            : Visibility.Visible;
+        UpdateNoticeButton.Visibility = action is not null && !string.IsNullOrEmpty(releaseUrl)
+            ? Visibility.Visible
+            : Visibility.Collapsed;
         ApplyUpdateNoticeVisibility();
     }
 
@@ -426,10 +441,59 @@ public partial class MainWindow : Window
     public void ShowUpToDateNotice()
     {
         _updateReleaseUrl = null;
+        _updateVersion = null;
+        _updateAction = null;
         _updateNoticeShown = true;
         UpdateNoticeText.Text = UpdateCopy.UpToDate;
         UpdateNoticeButton.Visibility = Visibility.Collapsed;
         ApplyUpdateNoticeVisibility();
+    }
+
+    /// <summary>
+    /// Ticket #28: the handoff is running - the notice says so and the
+    /// button waits with it (one handoff at a time; a second click is not
+    /// possible while the download runs).
+    /// </summary>
+    public void ShowUpdateDownloading(string? version)
+    {
+        if (string.IsNullOrEmpty(version))
+        {
+            return; // nothing to name: leave the notice as it is
+        }
+
+        UpdateNoticeText.Text = string.Format(UpdateCopy.DownloadingFormat, version);
+        UpdateNoticeButton.Visibility = Visibility.Collapsed;
+    }
+
+    /// <summary>
+    /// Ticket #28: the handoff could not verify (or obtain) the installer -
+    /// the notice says where the user lands instead (the App opens the
+    /// release page) and the button returns for a retry. Never a blind launch.
+    /// </summary>
+    public void ShowUpdateVerificationFailed()
+    {
+        UpdateNoticeText.Text = UpdateCopy.VerificationFailed;
+        UpdateNoticeButton.Visibility = _updateAction is not null
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+    }
+
+    /// <summary>
+    /// Ticket #28: the handoff launched (or changed nothing) - the notice
+    /// returns to the plain "available" state. The button is live for a
+    /// user-driven retry; the handoff is never re-run automatically.
+    /// </summary>
+    public void RestoreUpdateNotice()
+    {
+        if (_updateVersion is null)
+        {
+            return;
+        }
+
+        UpdateNoticeText.Text = string.Format(UpdateCopy.AvailableFormat, _updateVersion);
+        UpdateNoticeButton.Visibility = _updateAction is not null
+            ? Visibility.Visible
+            : Visibility.Collapsed;
     }
 
     private void ApplyUpdateNoticeVisibility()
@@ -441,9 +505,13 @@ public partial class MainWindow : Window
 
     private void UpdateNoticeButton_Click(object sender, RoutedEventArgs e)
     {
-        if (!string.IsNullOrEmpty(_updateReleaseUrl))
+        // Ticket #28: the button raises the selected action up - the App owns
+        // the handoff (winget launch, or download + verify + launch). v1's
+        // "open the release page" click is now the FAILURE fallback, also
+        // owned by the App.
+        if (_updateAction is { } action)
         {
-            Process.Start(new ProcessStartInfo(_updateReleaseUrl) { UseShellExecute = true });
+            UpdateActionRequested?.Invoke(action);
         }
     }
 
