@@ -162,4 +162,19 @@ public sealed record DetectionResult(
     /// alarm"), and the Advanced view's leaderboard carries the full chip.
     /// </summary>
     public IReadOnlyList<string> AllowlistedWritersActive { get; init; } = [];
+
+    /// <summary>
+    /// The writers the engine presents as idle writers THIS TICK (ticket #3
+    /// hand-check fix): raw observed process names (as the sampler reported
+    /// them - instance identities, never normalised families) that are either
+    ///   - writing at or above the configured idle-rate threshold while the PC
+    ///     is idle, or
+    ///   - named by an idle-write episode that is still open (incidents persist
+    ///     until dismissed, so the engine's truth outlives the writing),
+    /// allowlist-excluded in both cases.
+    /// The views' amber "writing while idle" presentation must come from this
+    /// set - never from "any write during idle" (that painted every background
+    /// writer, 0.0 MB/s rows included, in the hand-check round 1).
+    /// </summary>
+    public IReadOnlyList<string> IdleWritersNow { get; init; } = [];
 }
