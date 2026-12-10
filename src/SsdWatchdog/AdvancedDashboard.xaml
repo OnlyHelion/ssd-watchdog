@@ -20,7 +20,10 @@
         its scrollbar (OverlayScrollViewer) is an edge overlay - flush with
         the window's outer right edge, over the empty margin zone OUTSIDE the
         content insets - and it auto-hides (fades in on wheel/scroll/drag/
-        edge hover, out when idle). WPF deviations noted in the ticket report:
+        edge hover, out when idle). Hand-check r6 (ticket #2): the dashboard
+        adds no top gap of its own - the shell header's 16 px bottom margin is
+        the single top gap, so the WRITING NOW strip starts on the SAME line as
+        Simple's verdict card. WPF deviations noted in the ticket report:
         no letter-spacing/text-transform, no tabular figures.
     -->
     <loc:OverlayScrollViewer Background="{StaticResource WindowBackgroundBrush}"
@@ -28,7 +31,14 @@
                              VerticalScrollBarVisibility="Auto"
                              HorizontalScrollBarVisibility="Disabled">
         <StackPanel>
-            <Grid Margin="0,20,0,22">
+            <!-- ONE shared top gap (issue #2 follow-up, first-row-align): the
+                 shell's unified header owns the single bottom margin (16 px,
+                 MainWindow's HeaderView) and THAT is the top gap of the first
+                 content row in BOTH views. This grid therefore adds NO top
+                 margin - the WRITING NOW strip starts flush under the header,
+                 on the same line as Simple's verdict card (measured delta 0).
+                 The bottom 22 keeps the rhythm to the drive-card row as it was. -->
+            <Grid Margin="0,0,0,22">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
