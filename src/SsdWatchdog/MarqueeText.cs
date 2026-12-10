@@ -45,11 +45,18 @@ public class MarqueeText : Border
 
     /// <summary>
     /// Below this overflow (px) the text counts as fitting: no roll, just the
-    /// trimmed static state. A couple of pixels of slack absorbs layout
-    /// rounding - a 0.8px overflow would otherwise run an invisible roll and
-    /// jitter the text by a pixel.
+    /// trimmed static state. The slack absorbs sub-pixel layout/rounding
+    /// noise ONLY - hand-check r5 (ticket #8) proved a bigger gate is a
+    /// trap: the r4 spacing change widened the card columns, and a genuinely
+    /// truncated name (ellipsis showing, 1.89 px over its slot) fell under
+    /// the old 2 px gate and stopped rolling on hover - the user's regression
+    /// report ("the cards names don't scroll when the card is under mouse
+    /// hover?"). The user's round-2 rule is "only when the name is too long
+    /// to fit": ANY real overflow must roll, however small (the reveal is
+    /// the point - the ellipsis giving way to the full name); only noise
+    /// that is not truncation at all stays static.
     /// </summary>
-    public const double OverflowEpsilon = 2.0;
+    public const double OverflowEpsilon = 0.5;
 
     private enum Mode
     {
