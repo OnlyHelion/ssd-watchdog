@@ -92,8 +92,15 @@ public sealed class AdvancedViewData
     /// resolves a Signature id to its plain-language note (e.g. "known NVIDIA
     /// graphics driver bug") for the timeline's Signature titles; null when the
     /// feed no longer carries the Signature (graceful degradation, ticket #7).
+    /// <paramref name="smartEnableInProgress"/> resolves whether one device's
+    /// Enable action is in progress (ticket #12's refinement, the spinner
+    /// round): the switched-off cards swap the [Enable] button for the
+    /// spinner while it is true; null = never in progress.
     /// </summary>
-    public static AdvancedViewData Build(UiSnapshot snapshot, Func<string?, string?> softwareNoteFor)
+    public static AdvancedViewData Build(
+        UiSnapshot snapshot,
+        Func<string?, string?> softwareNoteFor,
+        Func<string, bool>? smartEnableInProgress = null)
     {
         double leaderboardScale = ComputeLeaderboardScale(snapshot);
 
@@ -101,8 +108,8 @@ public sealed class AdvancedViewData
         {
             LiveWriters = BuildLiveWriters(snapshot),
             LiveTotalText = BuildLiveTotalText(snapshot.Live),
-            DriveCards = BuildDriveCards(snapshot),
-            NamedDevices = BuildNamedDevices(snapshot),
+            DriveCards = BuildDriveCards(snapshot, smartEnableInProgress),
+            NamedDevices = BuildNamedDevices(snapshot, smartEnableInProgress),
             Writers = BuildWriters(snapshot, leaderboardScale),
             LeaderboardScaleGbPerDay = leaderboardScale,
             Incidents = BuildTimeline(snapshot.Timeline, softwareNoteFor),
@@ -191,21 +198,24 @@ public sealed class AdvancedViewData
 
     // ---------- drive cards ----------
 
-    private static IReadOnlyList<DriveCardViewModel> BuildDriveCards(UiSnapshot snapshot)
+    private static IReadOnlyList<DriveCardViewModel> BuildDriveCards(
+        UiSnapshot snapshot,
+        Func<string, bool>? smartEnableInProgress)
     {
         // Today's UTC day index (drive_days keys are epoch days).
         long todayUtc = (snapshot.Result.Timestamp.UtcDateTime.Date - DateTime.UnixEpoch).Days;
 
         return snapshot.Result.DriveStatuses
             .OrderBy(s => s.Drive, StringComparer.OrdinalIgnoreCase)
-            .Select(status => BuildDriveCard(status, snapshot.DriveDays, todayUtc))
+            .Select(status => BuildDriveCard(status, snapshot.DriveDays, todayUtc, smartEnableInProgress))
             .ToList();
     }
 
     private static DriveCardViewModel BuildDriveCard(
         DriveStatus status,
         IReadOnlyList<DriveDayRollup> driveDays,
-        long todayUtc)
+        long todayUtc,
+        Func<string, bool>? smartEnableInProgress)
     {
         var card = new DriveCardViewModel { Drive = status.Drive };
         WearInfo? wear = status.Wear;
@@ -227,10 +237,16 @@ public sealed class AdvancedViewData
                 {
                     // Ticket #12's refinement: the switched-off note pairs
                     // with its ONE action - the Enable button - and the
-                    // button carries the device's identity.
+                    // button carries the device's identity. Ticket #12's
+                    // refinement, the spinner round: while an Enable action
+                    // is in progress for the device, the spinner takes the
+                    // button's place instead (one shared state).
                     card.ShowSmartEnable = true;
                     card.SmartDeviceName = wear.DeviceName;
                     card.SmartTypeHint = wear.TypeHint;
+                    bool inProgress = smartEnableInProgress?.Invoke(wear.DeviceName) ?? false;
+                    card.ShowSmartEnableButton = !inProgress;
+                    card.ShowSmartEnableSpinner = inProgress;
                 }
             }
             else if (wear.PercentOfRatedEndurance is { } percent)
@@ -405,6 +421,8 @@ public sealed class AdvancedViewData
         target.ShowSmartEnable = source.ShowSmartEnable;
         target.SmartDeviceName = source.SmartDeviceName;
         target.SmartTypeHint = source.SmartTypeHint;
+        target.ShowSmartEnableButton = source.ShowSmartEnableButton;
+        target.ShowSmartEnableSpinner = source.ShowSmartEnableSpinner;
         target.HasTrend = source.HasTrend;
         target.Trend = source.Trend;
         target.TrendText = source.TrendText;
@@ -419,11 +437,13 @@ public sealed class AdvancedViewData
 
     // ---------- named devices (code-review finding 7) ----------
 
-    private static IReadOnlyList<NamedDeviceCardViewModel> BuildNamedDevices(UiSnapshot snapshot) =>
+    private static IReadOnlyList<NamedDeviceCardViewModel> BuildNamedDevices(
+        UiSnapshot snapshot,
+        Func<string, bool>? smartEnableInProgress) =>
         snapshot.DeviceWearReports
             .Where(r => r.Drive is null) // mapped devices already have drive cards
             .OrderBy(r => r.DeviceName, StringComparer.OrdinalIgnoreCase)
-            .Select(BuildNamedDeviceCard)
+            .Select(r => BuildNamedDeviceCard(r, smartEnableInProgress))
             .ToList();
 
     /// <summary>
@@ -432,7 +452,9 @@ public sealed class AdvancedViewData
     /// trend/sparkline/today-rate: unmapped devices have no drive-day rows -
     /// an honest omission, never a fabricated series.
     /// </summary>
-    private static NamedDeviceCardViewModel BuildNamedDeviceCard(DeviceWearReport report)
+    private static NamedDeviceCardViewModel BuildNamedDeviceCard(
+        DeviceWearReport report,
+        Func<string, bool>? smartEnableInProgress)
     {
         var card = new NamedDeviceCardViewModel { DeviceName = report.DeviceName };
         WearInfo wear = report.Wear;
@@ -452,10 +474,15 @@ public sealed class AdvancedViewData
             {
                 // Ticket #12's refinement: the switched-off note pairs with
                 // its ONE action - the Enable button - addressed to this
-                // card's device.
+                // card's device. Ticket #12's refinement, the spinner round:
+                // while an Enable action is in progress for the device, the
+                // spinner takes the button's place instead.
                 card.ShowSmartEnable = true;
                 card.SmartDeviceName = report.DeviceName;
                 card.SmartTypeHint = wear.TypeHint;
+                bool inProgress = smartEnableInProgress?.Invoke(report.DeviceName) ?? false;
+                card.ShowSmartEnableButton = !inProgress;
+                card.ShowSmartEnableSpinner = inProgress;
             }
         }
         else if (wear.PercentOfRatedEndurance is { } percent)
@@ -537,6 +564,8 @@ public sealed class AdvancedViewData
             target.ShowSmartEnable = source.ShowSmartEnable;
             target.SmartDeviceName = source.SmartDeviceName;
             target.SmartTypeHint = source.SmartTypeHint;
+            target.ShowSmartEnableButton = source.ShowSmartEnableButton;
+            target.ShowSmartEnableSpinner = source.ShowSmartEnableSpinner;
             target.AutomationName = source.AutomationName;
         }
 
@@ -787,6 +816,19 @@ public sealed class DriveCardViewModel : INotifyPropertyChanged
     /// enable action addresses the device exactly as the fleet read did.</summary>
     public string? SmartTypeHint { get => field; set => Set(ref field, value); }
 
+    /// <summary>True when the switched-off note shows AND no Enable action is
+    /// in progress: the [Enable] button renders (ticket #12's refinement, the
+    /// spinner round - while one IS in progress the spinner takes the
+    /// button's place instead).</summary>
+    public bool ShowSmartEnableButton { get => field; set => Set(ref field, value); }
+
+    /// <summary>True when the switched-off note shows AND an Enable action IS
+    /// in progress for the device: the small spinner renders IN PLACE OF the
+    /// button until the post-enable refresh resolves, the launch reverts it,
+    /// or the absolute timeout ends it (Smart.SmartEnableCoordinator owns
+    /// the state).</summary>
+    public bool ShowSmartEnableSpinner { get => field; set => Set(ref field, value); }
+
     public bool HasTrend { get => field; set => Set(ref field, value); }
 
     public TrendMark Trend { get => field; set => Set(ref field, value); }
@@ -888,6 +930,19 @@ public sealed class NamedDeviceCardViewModel : INotifyPropertyChanged
     /// <summary>The device's scan-open type hint (null when none), so the
     /// enable action addresses the device exactly as the fleet read did.</summary>
     public string? SmartTypeHint { get => field; set => Set(ref field, value); }
+
+    /// <summary>True when the switched-off note shows AND no Enable action is
+    /// in progress: the [Enable] button renders (ticket #12's refinement, the
+    /// spinner round - while one IS in progress the spinner takes the
+    /// button's place instead).</summary>
+    public bool ShowSmartEnableButton { get => field; set => Set(ref field, value); }
+
+    /// <summary>True when the switched-off note shows AND an Enable action IS
+    /// in progress for the device: the small spinner renders IN PLACE OF the
+    /// button until the post-enable refresh resolves, the launch reverts it,
+    /// or the absolute timeout ends it (Smart.SmartEnableCoordinator owns
+    /// the state).</summary>
+    public bool ShowSmartEnableSpinner { get => field; set => Set(ref field, value); }
 
     public string AutomationName { get => field; set => Set(ref field, value); } = string.Empty;
 

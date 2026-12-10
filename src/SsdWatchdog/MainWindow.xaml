@@ -206,7 +206,10 @@
                                                   the switched-off notice pairs with its ONE action -
                                                   the [Enable] button beside the sentence (ghost
                                                   control family), which asks for admin rights and
-                                                  turns SMART back on. Nothing else. -->
+                                                  turns SMART back on. Nothing else. Ticket #12's
+                                                  refinement, the spinner round: while an Enable
+                                                  action is in progress for the device, the small
+                                                  spinner takes the button's place. -->
                                             <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
                                                 <StackPanel.Style>
                                                     <Style TargetType="StackPanel">
@@ -228,8 +231,16 @@
                                                         Margin="8,0,0,0"
                                                         VerticalAlignment="Center"
                                                         AutomationProperties.Name="Enable SMART on this drive"
-                                                        Visibility="{Binding ShowSmartEnable, Converter={StaticResource BoolToVisibilityConverter}}"
+                                                        Visibility="{Binding ShowSmartEnableButton, Converter={StaticResource BoolToVisibilityConverter}}"
                                                         Click="SmartEnableButton_Click" />
+                                                <!-- In progress (ticket #12's refinement, the spinner
+                                                      round): the small spinner takes the button's place
+                                                      on the click's line until the post-enable refresh
+                                                      resolves, reverts, or the absolute timeout ends it. -->
+                                                <loc:SmartEnableSpinner Style="{StaticResource SmartEnableSpinnerStyle}"
+                                                                        Margin="8,0,0,0"
+                                                                        VerticalAlignment="Center"
+                                                                        Visibility="{Binding ShowSmartEnableSpinner, Converter={StaticResource BoolToVisibilityConverter}}" />
                                             </StackPanel>
 
                                             <!-- Named problems on THIS drive (code-review
