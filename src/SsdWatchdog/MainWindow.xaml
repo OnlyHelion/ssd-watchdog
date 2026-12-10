@@ -9,9 +9,26 @@
         MinWidth="620" MinHeight="420"
         WindowStartupLocation="CenterScreen"
         ShowInTaskbar="False"
+        WindowStyle="None"
         Background="{StaticResource WindowBackgroundBrush}"
         Foreground="{StaticResource PrimaryTextBrush}"
         FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="14">
+    <!-- Ticket #36: the OS title bar is gone; the app draws its own.
+         WindowChrome keeps what the OS chrome provided - resize borders,
+         snap, the maximize rect - while the visible bar is the unified
+         header below (promoted to the title bar). CaptionHeight is the
+         designed estimate of that band (shell top margin 24 + header ~41 +
+         the header's 16 px bottom margin); MainWindow's Loaded pass
+         re-measures the laid-out header so the band tracks the anatomy.
+         GlassFrameThickness 0 keeps the window flat: the content spans the
+         whole window rect, no glass margin eating into the layout. -->
+    <WindowChrome.WindowChrome>
+        <WindowChrome CaptionHeight="81"
+                      ResizeBorderThickness="6"
+                      CornerRadius="0"
+                      GlassFrameThickness="0"
+                      UseAeroCaptionButtons="False" />
+    </WindowChrome.WindowChrome>
     <!--
         Two-tier information design (ticket #8): the Simple view (default) is
         the plain-language per-drive list below; the Advanced view is the A1
@@ -59,7 +76,11 @@
              way out: "Advanced view" opens the dashboard from Simple,
              "Simple view" returns from it (the dashboard carries no chrome of
              its own). Pinned above whatever scrolls, so the way out is always
-             on screen. -->
+             on screen. Ticket #36: this header IS the window's bar now - the
+             OS title bar is gone, the whole band is the WindowChrome caption
+             (drag anywhere on it moves the window, double-click maximizes),
+             and the app's own min/max/close chips join the toggle at the
+             right end, at the corner the OS convention left them. -->
         <Grid x:Name="HeaderView" Grid.Row="0" Margin="0,0,0,16">
             <StackPanel HorizontalAlignment="Left">
                 <TextBlock Text="{x:Static loc:SimpleViewPlaceholder.BrandName}"
@@ -69,14 +90,63 @@
                            FontSize="11.5" Margin="0,2,0,0"
                            Foreground="{StaticResource MutedTextBrush}" />
             </StackPanel>
-            <Button x:Name="ViewToggleButton"
-                    Content="Advanced view"
-                    Style="{StaticResource GhostToggleStyle}"
-                    HorizontalAlignment="Right"
-                    VerticalAlignment="Top"
-                    AutomationProperties.Name="Advanced view"
-                    AutomationProperties.HelpText="Show the full dashboard with all technical details"
-                    Click="ViewToggleButton_Click" />
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top">
+                <Button x:Name="ViewToggleButton"
+                        Content="Advanced view"
+                        Style="{StaticResource GhostToggleStyle}"
+                        WindowChrome.IsHitTestVisibleInChrome="True"
+                        Margin="0,0,14,0"
+                        AutomationProperties.Name="Advanced view"
+                        AutomationProperties.HelpText="Show the full dashboard with all technical details"
+                        Click="ViewToggleButton_Click" />
+                <!-- The app's window controls (ticket #36): flat icon chips in
+                     the ghost family's hover vocabulary, centered against the
+                     toggle's line. Each sits inside the caption band, so each
+                     is hit-test visible to the chrome; the glyphs are 10 px
+                     vector strokes bound to the button's Foreground (the
+                     style's hover trigger themes them). -->
+                <Button x:Name="MinimizeButton"
+                        Style="{StaticResource WindowControlButtonStyle}"
+                        WindowChrome.IsHitTestVisibleInChrome="True"
+                        VerticalAlignment="Center"
+                        Margin="0,0,2,0"
+                        AutomationProperties.Name="Minimize"
+                        AutomationProperties.HelpText="Minimize the window"
+                        Click="MinimizeButton_Click">
+                    <Path Width="10" Height="10"
+                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                          StrokeThickness="1" Data="M 0,5.5 H 10" />
+                </Button>
+                <Button x:Name="MaxRestoreButton"
+                        Style="{StaticResource WindowControlButtonStyle}"
+                        WindowChrome.IsHitTestVisibleInChrome="True"
+                        VerticalAlignment="Center"
+                        Margin="0,0,2,0"
+                        AutomationProperties.Name="Maximize"
+                        AutomationProperties.HelpText="Maximize the window"
+                        Click="MaxRestoreButton_Click">
+                    <Grid Width="10" Height="10">
+                        <Path x:Name="MaximizeGlyph"
+                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                              StrokeThickness="1" Data="M 0.5,0.5 H 9.5 V 9.5 H 0.5 Z" />
+                        <Path x:Name="RestoreGlyph"
+                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                              StrokeThickness="1" Visibility="Collapsed"
+                              Data="M 0.5,3.5 H 6.5 V 9.5 H 0.5 Z M 3.5,0.5 H 9.5 V 6.5" />
+                    </Grid>
+                </Button>
+                <Button x:Name="CloseButton"
+                        Style="{StaticResource WindowCloseButtonStyle}"
+                        WindowChrome.IsHitTestVisibleInChrome="True"
+                        VerticalAlignment="Center"
+                        AutomationProperties.Name="Close"
+                        AutomationProperties.HelpText="Hide the window - the watchdog keeps watching from the tray"
+                        Click="CloseButton_Click">
+                    <Path Width="10" Height="10"
+                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                          StrokeThickness="1" Data="M 0.5,0.5 L 9.5,9.5 M 9.5,0.5 L 0.5,9.5" />
+                </Button>
+            </StackPanel>
         </Grid>
 
         <!-- Simple view body: one scrolling column. The verdict card, the

@@ -786,6 +786,15 @@ public partial class App : Application
             return;
         }
 
+        // Ticket #36: with the OS bar gone the tray is the ONLY way back from
+        // a minimized window (ShowInTaskbar stays false - no taskbar button),
+        // so restore before showing: the tray's click always brings the bar
+        // back, minimized or not.
+        if (_mainWindow.WindowState == WindowState.Minimized)
+        {
+            _mainWindow.WindowState = WindowState.Normal;
+        }
+
         _mainWindow.Show();
         _mainWindow.Activate();
     }
