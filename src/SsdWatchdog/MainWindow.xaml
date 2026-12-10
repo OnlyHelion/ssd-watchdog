@@ -4,7 +4,7 @@
         xmlns:loc="clr-namespace:SsdWatchdog"
         xmlns:upd="clr-namespace:SsdWatchdog.Updates"
         Title="SSD Watchdog"
-        Width="780" Height="540"
+        Width="780" Height="1000"
         MinWidth="620" MinHeight="420"
         WindowStartupLocation="CenterScreen"
         ShowInTaskbar="False"
@@ -21,7 +21,12 @@
         The Simple column (verdict card, notice, drive rows, footer) scrolls
         as one ScrollViewer under the pinned header: with six drives the
         content overflows a compact window and every row stays reachable
-        (hand-check r1). The Advanced dashboard carries its own ScrollViewer,
+        (hand-check r1). Hand-check r3 raised the shared default height to
+        1000 px (~980 was the user's floor; measured, six rows + footer
+        overflow a 980 viewport by ~3 px, so 1000 carries the headroom) so
+        all of them fit at once on a 1080p-class work area - the scroll
+        remains the safety net for smaller ones. The
+        Advanced dashboard carries its own ScrollViewer,
         so the two never nest.
         The pinned header is ONE anatomy in both views (hand-check r2): brand
         + subtitle left, a single ghost-family action right whose label and
