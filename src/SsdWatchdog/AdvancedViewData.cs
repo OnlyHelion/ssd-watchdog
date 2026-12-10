@@ -683,20 +683,40 @@ public sealed class AdvancedViewData
 
     private static SelfFootprintViewModel BuildSelfFootprint(UiSnapshot snapshot)
     {
+        int storedDays = snapshot.SelfFootprintDays.Count;
         long totalBytes = snapshot.SelfFootprintDays.Sum(d => d.WriteBytes);
+        long? todayBytes = snapshot.SelfFootprintTodayBytes;
+
+        // Issue #8 follow-up (day-1 dedupe): the cumulative panel shows only
+        // when it carries new information beyond today's figure - a second or
+        // later stored day, or a total that differs from today's own stored
+        // bytes. The meter UPSERTs today's row on the flush cadence (see
+        // SelfFootprintMeter.PersistNow), so on day 1 the history is (at
+        // most) today's own row and the cumulative would echo today's figure
+        // - the duplication the user reported. The comparison is against
+        // today's STORED bytes (the row whose key is today's local midnight,
+        // the meter's own day-key basis), not the running total: between
+        // flushes the stored row lags the running figure, and a lagging echo
+        // is still the same quantity, not new information. With no today
+        // figure at all, the cumulative is the only figure there is.
+        long todayKey = SelfFootprintAccumulator.LocalDayStart(DateTimeOffset.Now).ToUnixTimeSeconds();
+        long storedTodayBytes = snapshot.SelfFootprintDays
+            .Where(d => d.DayStartUtcEpochSeconds == todayKey)
+            .Sum(d => d.WriteBytes);
 
         return new SelfFootprintViewModel
         {
-            HasToday = snapshot.SelfFootprintTodayBytes is { } today,
-            TodayValue = snapshot.SelfFootprintTodayBytes is { } todayBytes
-                ? AdvancedViewCopy.FootprintTodayValue(todayBytes)
+            HasToday = todayBytes is { },
+            TodayValue = todayBytes is { } todayValueBytes
+                ? AdvancedViewCopy.FootprintTodayValue(todayValueBytes)
                 : string.Empty,
-            TodayUnit = snapshot.SelfFootprintTodayBytes is { } todayBytesForUnit
-                ? AdvancedViewCopy.FootprintTodayUnit(todayBytesForUnit)
+            TodayUnit = todayBytes is { } todayUnitBytes
+                ? AdvancedViewCopy.FootprintTodayUnit(todayUnitBytes)
                 : string.Empty,
-            HasTotal = snapshot.SelfFootprintDays.Count > 0,
+            HasTotal = storedDays > 0
+                && (todayBytes is null || storedDays >= 2 || totalBytes != storedTodayBytes),
             TotalValue = AdvancedViewCopy.FootprintTotalValue(totalBytes),
-            TotalUnit = AdvancedViewCopy.FootprintTotalUnit(totalBytes, snapshot.SelfFootprintDays.Count),
+            TotalUnit = AdvancedViewCopy.FootprintTotalUnit(totalBytes, storedDays),
             Note = AdvancedViewCopy.SelfFootprintNote,
         };
     }
