@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Threading;
 using SsdWatchdog.Detection;
 using SsdWatchdog.Smart;
 
@@ -85,9 +86,19 @@ public partial class AdvancedDashboard : UserControl
     /// </summary>
     private string? _selectedWriter;
 
+    /// <summary>
+    /// The drill-down panel's home (ticket #31): the card StackPanel that owns
+    /// it in the XAML. While open the panel is re-parented into the clicked
+    /// row's StackPanel so it renders directly below that row (inside the list
+    /// flow); when it closes it returns here, collapsed. Captured once at
+    /// construction, before any re-parenting moves it.
+    /// </summary>
+    private Panel? _drillDownHome;
+
     public AdvancedDashboard()
     {
         InitializeComponent();
+        _drillDownHome = (Panel)DrillDownPanel.Parent;
         DriveCardsList.ItemsSource = _driveCards;
         NamedDevicesList.ItemsSource = _namedDevices;
     }
@@ -175,6 +186,11 @@ public partial class AdvancedDashboard : UserControl
         if (_selectedWriter is not null)
         {
             UpdateDrillDownPanel();
+            // Ticket #31: the ItemsSource reset above regenerated the row
+            // containers, so the open panel's parent row was discarded with
+            // them. Re-place it below the (new) selected row once layout has
+            // rebuilt the row's template (the re-parent target).
+            ScheduleDrillDownPlacement();
         }
 
         // Exposure scan table.
@@ -322,6 +338,10 @@ public partial class AdvancedDashboard : UserControl
                 ? null
                 : row.Name;
             UpdateDrillDownPanel();
+            // Ticket #31: open the panel directly below the clicked row (the row
+            // is laid out - it was just clicked - so placement is synchronous) and
+            // scroll it into view; a re-click (close) returns it to its home.
+            PlaceDrillDownPanel(scrollIntoView: true);
         }
     }
 
@@ -329,6 +349,7 @@ public partial class AdvancedDashboard : UserControl
     {
         _selectedWriter = null;
         UpdateDrillDownPanel();
+        PlaceDrillDownPanel(scrollIntoView: false); // return the panel to its home (ticket #31)
     }
 
     /// <summary>
@@ -368,6 +389,142 @@ public partial class AdvancedDashboard : UserControl
         AutomationProperties.SetName(DrillDownCloseButton, data.CloseButtonUiaName);
 
         DrillDownPanel.Visibility = Visibility.Visible;
+    }
+
+    // ---------- drill-down placement (ticket #31) ----------
+
+    /// <summary>
+    /// Places the drill-down panel directly below the selected writer's row,
+    /// inside the leaderboard's list flow (ticket #31). With nothing selected,
+    /// the panel returns to its home (the card StackPanel), detached from any
+    /// row. <paramref name="scrollIntoView"/> scrolls the freshly placed panel
+    /// into view - true on open, false on a tick's re-place so the re-place
+    /// never yanks the user's scroll position.
+    /// </summary>
+    private void PlaceDrillDownPanel(bool scrollIntoView)
+    {
+        if (_drillDownHome is not { } home)
+        {
+            return;
+        }
+
+        if (_selectedWriter is not { } writer)
+        {
+            ReparentDrillDownPanel(home);
+            return;
+        }
+
+        // The selected writer's row is gone from the leaderboard: close honestly
+        // (the panel had no row to hang under) instead of leaving a detached but
+        // still-"visible" panel, or snapping it back to the bottom-pinned home.
+        if (!WriterIsListed(writer))
+        {
+            _selectedWriter = null;
+            UpdateDrillDownPanel();
+            ReparentDrillDownPanel(home);
+            return;
+        }
+
+        StackPanel? rowStack = FindRowStackPanel(writer);
+        if (rowStack is null)
+        {
+            // The row's template has not been applied yet (its container was
+            // regenerated this tick and layout has not run): there is no re-parent
+            // target. The caller re-schedules (ScheduleDrillDownPlacement).
+            return;
+        }
+
+        ReparentDrillDownPanel(rowStack);
+
+        if (scrollIntoView)
+        {
+            DrillDownPanel.BringIntoView();
+        }
+    }
+
+    /// <summary>
+    /// Moves the drill-down panel to <paramref name="target"/>, disconnecting it
+    /// from its current parent first. WPF refuses to add an element that is
+    /// already the logical child of another element ("Disconnect it first"), so
+    /// a bare <c>Children.Add</c> would throw the moment the panel moves between
+    /// its home and a row (ticket #31). No-op when it is already there.
+    /// </summary>
+    private void ReparentDrillDownPanel(Panel target)
+    {
+        if (ReferenceEquals(DrillDownPanel.Parent, target))
+        {
+            return;
+        }
+
+        if (DrillDownPanel.Parent is Panel current)
+        {
+            current.Children.Remove(DrillDownPanel);
+        }
+
+        target.Children.Add(DrillDownPanel);
+    }
+
+    /// <summary>
+    /// Schedules a drill-down re-placement after the next layout pass (ticket
+    /// #31). The leaderboard's ItemsSource is reset every tick, which regenerates
+    /// the row containers; a row's re-parent target (its template StackPanel)
+    /// only exists once layout has applied the template. Deferring to the Loaded
+    /// priority runs the placement after that layout pass - without scrolling, so
+    /// a tick never moves the user's viewport.
+    /// </summary>
+    private void ScheduleDrillDownPlacement()
+    {
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, PlaceDrillDownPanelForTick);
+    }
+
+    private void PlaceDrillDownPanelForTick() => PlaceDrillDownPanel(scrollIntoView: false);
+
+    /// <summary>
+    /// The selected row's re-parent target: the StackPanel inside that row's
+    /// template, below the row's content (the DrillDownPanel is added there).
+    /// Returns null when the writer is not listed or the row's template has not
+    /// been applied yet (container regenerated, layout pending).
+    /// </summary>
+    private StackPanel? FindRowStackPanel(string writer)
+    {
+        foreach (object item in WritersList.Items)
+        {
+            if (item is not WriterRowViewModel row ||
+                !string.Equals(row.Name, writer, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (WritersList.ItemContainerGenerator.ContainerFromItem(item) is not FrameworkElement container ||
+                VisualTreeHelper.GetChildrenCount(container) == 0)
+            {
+                return null; // container missing, or its template is not applied yet
+            }
+
+            // container (ContentPresenter) -> row Border -> the template's StackPanel.
+            return VisualTreeHelper.GetChild(container, 0) is FrameworkElement rowBorder &&
+                   VisualTreeHelper.GetChildrenCount(rowBorder) > 0 &&
+                   VisualTreeHelper.GetChild(rowBorder, 0) is StackPanel rowStack
+                ? rowStack
+                : null;
+        }
+
+        return null;
+    }
+
+    /// <summary>True when the writer still has a row in the leaderboard.</summary>
+    private bool WriterIsListed(string writer)
+    {
+        foreach (object item in WritersList.Items)
+        {
+            if (item is WriterRowViewModel row &&
+                string.Equals(row.Name, writer, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>An optional figure's line: the text when present, collapsed
