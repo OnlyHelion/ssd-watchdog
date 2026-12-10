@@ -363,4 +363,172 @@ public class AdvancedViewDataTests
         Assert.False(card.HasSparkline);
         Assert.Null(card.SparklineEmptyNote);
     }
+
+    // ---------- in-place card refresh (hand-check round 2: container stability) ----------
+
+    private static DriveCardViewModel Card(string drive) => new() { Drive = drive };
+
+    private static WearInfo Wear(double? percent, double? ratedTbwTb = null) => new(
+        SmartAvailable: true,
+        Source: percent is null ? WearSource.None : WearSource.NvmePercentageUsed,
+        PercentOfRatedEndurance: percent,
+        WrittenTb: null,
+        RatedTbwTb: ratedTbwTb,
+        HealthPassed: true,
+        PowerOnHours: null,
+        TemperatureC: null,
+        ReallocatedSectors: 0,
+        PendingSectors: 0,
+        UncorrectableSectors: 0,
+        SpareAvailablePercent: null,
+        ModelName: "Samsung SSD 990 EVO Plus 2TB",
+        Protocol: SmartDeviceProtocol.Nvme);
+
+    [Fact]
+    public void TheSameDriveSetRefreshesTheCardsInPlace()
+    {
+        // Hand-check round 2: the dashboard keeps ONE set of card containers
+        // across ticks (the hover marquee lives inside them), so with the
+        // drive set unchanged the refresh must copy the fresh figures onto
+        // the EXISTING view models - no new instances, no container churn.
+        var first = AdvancedViewData.Build(
+            Snapshot(NoLive, [],
+                driveStatuses: OneDrive("C:"),
+                driveDays: [new DriveDayRollup(TodayUtc, "C:", 300_000_000_000)]),
+            _ => null);
+
+        var existing = first.DriveCards.ToList();
+        DriveCardViewModel existingCard = existing[0];
+        Assert.Equal("0.3", existingCard.TodayRateValue);
+
+        var second = AdvancedViewData.Build(
+            Snapshot(NoLive, [],
+                driveStatuses: OneDrive("C:"),
+                driveDays: [new DriveDayRollup(TodayUtc, "C:", 500_000_000_000)]),
+            _ => null);
+
+        Assert.True(AdvancedViewData.RefreshDriveCards(existing, second.DriveCards));
+
+        Assert.Same(existingCard, existing[0]); // same instance: in place
+        Assert.Equal("0.5", existingCard.TodayRateValue); // fresh figure landed
+        Assert.Equal(second.DriveCards[0].AutomationName, existingCard.AutomationName);
+    }
+
+    [Fact]
+    public void TheInPlaceRefreshNotifiesTheBoundFigures()
+    {
+        // The containers stay put, so the bindings must pull the new figures
+        // through PropertyChanged - the dashboard never reassigns ItemsSource.
+        var first = AdvancedViewData.Build(
+            Snapshot(NoLive, [],
+                driveStatuses: OneDrive("C:"),
+                driveDays: [new DriveDayRollup(TodayUtc, "C:", 300_000_000_000)]),
+            _ => null);
+
+        DriveCardViewModel card = first.DriveCards[0];
+        var changed = new List<string?>();
+        card.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+
+        var second = AdvancedViewData.Build(
+            Snapshot(NoLive, [],
+                driveStatuses: OneDrive("C:"),
+                driveDays: [new DriveDayRollup(TodayUtc, "C:", 500_000_000_000)]),
+            _ => null);
+
+        AdvancedViewData.RefreshDriveCards([card], second.DriveCards);
+
+        Assert.Contains("TodayRateValue", changed);
+    }
+
+    [Fact]
+    public void AChangedDriveSetAsksTheDashboardToRebuild()
+    {
+        var a = Card("C:");
+        var b = Card("D:");
+
+        // A drive came or went: count mismatch.
+        Assert.False(AdvancedViewData.RefreshDriveCards([a], [Card("C:"), Card("D:")]));
+        Assert.False(AdvancedViewData.RefreshDriveCards([a, b], [a]));
+
+        // A different letter in the same slot.
+        Assert.False(AdvancedViewData.RefreshDriveCards([a], [Card("E:")]));
+
+        // Same set, different order (Build sorts both sides alike, so this
+        // only happens if the seam is handed lists it did not sort itself).
+        Assert.False(AdvancedViewData.RefreshDriveCards([a, b], [b, a]));
+    }
+
+    [Fact]
+    public void TheInPlaceRefreshCopiesEveryPresentedValue()
+    {
+        // Two different wear figures for the same drive: every presented
+        // value must land on the existing card (ring geometry, numeral,
+        // facts, automation name) - the containers never rebuild.
+        var first = AdvancedViewData.Build(
+            Snapshot(NoLive, [],
+                driveStatuses: [new DriveStatus("C:", DriveState.Healthy, 0, [], Wear(12, 1200))],
+                driveDays: [new DriveDayRollup(TodayUtc, "C:", 300_000_000_000)]),
+            _ => null);
+
+        var second = AdvancedViewData.Build(
+            Snapshot(NoLive, [],
+                driveStatuses: [new DriveStatus("C:", DriveState.Healthy, 0, [], Wear(34, 1200))],
+                driveDays: [new DriveDayRollup(TodayUtc, "C:", 500_000_000_000)]),
+            _ => null);
+
+        DriveCardViewModel target = first.DriveCards[0];
+        DriveCardViewModel source = second.DriveCards[0];
+
+        Assert.True(AdvancedViewData.RefreshDriveCards([target], [source]));
+
+        Assert.Equal(source.Drive, target.Drive);
+        Assert.Equal(source.ModelName, target.ModelName);
+        Assert.Equal(source.InterfaceTag, target.InterfaceTag);
+        Assert.Equal(source.HasRing, target.HasRing);
+        Assert.Equal(source.WearPercentText, target.WearPercentText);
+        Assert.Equal(source.RingClass, target.RingClass);
+        Assert.Same(source.RingDash, target.RingDash);
+        Assert.Equal(source.TbwSubLabel, target.TbwSubLabel);
+        Assert.Equal(source.RingAutomationName, target.RingAutomationName);
+        Assert.Equal(source.HasWrittenTotal, target.HasWrittenTotal);
+        Assert.Equal(source.WrittenTotalText, target.WrittenTotalText);
+        Assert.Equal(source.WrittenTotalSubLabel, target.WrittenTotalSubLabel);
+        Assert.Equal(source.FactsLine, target.FactsLine);
+        Assert.Equal(source.NoteText, target.NoteText);
+        Assert.Equal(source.HasTrend, target.HasTrend);
+        Assert.Equal(source.Trend, target.Trend);
+        Assert.Equal(source.TrendText, target.TrendText);
+        Assert.Equal(source.HasSparkline, target.HasSparkline);
+        Assert.Same(source.SparklinePoints, target.SparklinePoints);
+        Assert.Equal(source.SparklineEmptyNote, target.SparklineEmptyNote);
+        Assert.Equal(source.HasTodayRate, target.HasTodayRate);
+        Assert.Equal(source.TodayRateValue, target.TodayRateValue);
+        Assert.Equal(source.TodayRateUnit, target.TodayRateUnit);
+        Assert.Equal(source.AutomationName, target.AutomationName);
+    }
+
+    [Fact]
+    public void TheSameNamedDeviceSetRefreshesInPlace()
+    {
+        // The named-devices section carries the same hover marquee, so its
+        // cards get the same in-place contract (keyed by the device name).
+        var first = AdvancedViewData.Build(
+            Snapshot(NoLive, [], [Report(null, "/dev/sde", 12, ratedTbwTb: 1200)]),
+            _ => null);
+
+        var second = AdvancedViewData.Build(
+            Snapshot(NoLive, [], [Report(null, "/dev/sde", 34, ratedTbwTb: 1200)]),
+            _ => null);
+
+        NamedDeviceCardViewModel target = first.NamedDevices[0];
+        Assert.True(AdvancedViewData.RefreshNamedDeviceCards([target], second.NamedDevices));
+        Assert.Equal("34.0", target.WearPercentText);
+        Assert.Equal(WearRingClass.Mid, target.RingClass);
+
+        // A device coming or going asks for the rebuild.
+        var withExtra = AdvancedViewData.Build(
+            Snapshot(NoLive, [], [Report(null, "/dev/sde", 12), Report(null, "/dev/sdf", 5)]),
+            _ => null);
+        Assert.False(AdvancedViewData.RefreshNamedDeviceCards([target], withExtra.NamedDevices));
+    }
 }
