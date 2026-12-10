@@ -18,9 +18,11 @@ public enum UpdateCheckOutcome
 
 /// <summary>
 /// The result of one release check: the decision plus, when a newer version
-/// exists, its plain version string and the release page URL to link to.
+/// exists, its plain version string, the release page URL to link to, and the
+/// release tag (ticket #28: the update handoff downloads assets from the
+/// tag's release - the feed interface itself is unchanged).
 /// </summary>
-public sealed record UpdateCheck(UpdateCheckOutcome Outcome, string? LatestVersion = null, string? ReleaseUrl = null)
+public sealed record UpdateCheck(UpdateCheckOutcome Outcome, string? LatestVersion = null, string? ReleaseUrl = null, string? TagName = null)
 {
     /// <summary>The shared "no usable answer" result.</summary>
     public static UpdateCheck Unavailable { get; } = new(UpdateCheckOutcome.Unavailable);
