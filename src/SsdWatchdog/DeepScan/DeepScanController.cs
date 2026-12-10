@@ -428,6 +428,15 @@ public sealed class DeepScanController : IDisposable
     // ---------- shutdown ----------
 
     /// <summary>
+    /// Commits the pending aggregation rows now. The real app flushes on its
+    /// rollup cadence and at shutdown; the headless verification host
+    /// accelerates the cadence so rows land inside the run (the commit path is
+    /// identical). Does NOT stop the connection loop (that is <see
+    /// cref="Stop"/>).
+    /// </summary>
+    public void Flush() => _aggregator.FlushPending(DateTimeOffset.UtcNow);
+
+    /// <summary>
     /// Flushes pending aggregation rows and stops the connection loop. Does NOT
     /// disable Deep scan or stop the collector: the collector outlives app
     /// restarts (its grace window covers the gap) - exiting the app is not
