@@ -61,6 +61,16 @@ public partial class App : Application
     private DetectionEngine? _engine;
     private DeepScanController? _deepScanController;
 
+    // Deep-scan control state (ticket #26): the busy flag + the last flow's
+    // plain-language message (the control's status line; set by the flows,
+    // read by the projection on the UI thread), and the last observed
+    // controller tuple - the reconnect loop re-fires StateChanged every few
+    // seconds while the collector is absent, and only a REAL transition
+    // re-projects the UI.
+    private volatile bool _deepScanBusy;
+    private volatile string? _deepScanMessage;
+    private (bool Enabled, bool Connected, bool Degraded)? _lastDeepScanObserved;
+
     /// <summary>Days of per-drive history the Advanced view's trend/sparkline reads.</summary>
     private const int DriveDayHistoryDays = 8;
 
@@ -530,6 +540,22 @@ public partial class App : Application
         // release page, and nothing is ever retried automatically.
         mainWindow.UpdateActionRequested += HandleUpdateActionRequested;
 
+        // The Deep-scan control (ticket #26): leaderboard-adjacent enable
+        // control - the App owns the flows (the disclosed enable: one admin
+        // prompt + the per-user sign-in task; the disable: stop + task
+        // removal) and the state the control reads per projection (the
+        // resolver pattern, the SmartEnableInProgress precedent).
+        mainWindow.DeepScanToggleRequested += HandleDeepScanToggleRequested;
+        mainWindow.DeepScanStateProvider = () =>
+            _deepScanController is { } controller
+                ? new DeepScanControlState(
+                    controller.IsEnabled,
+                    controller.IsCollectorConnected,
+                    controller.IsDegraded,
+                    _deepScanBusy,
+                    _deepScanMessage)
+                : new DeepScanControlState(false, false, false, false, null);
+
         // Allowlist path verification (ticket #7): resolves image paths only
         // for candidates matching a path-bearing allowlist entry; a no-op
         // when the allowlist is empty or name-only.
@@ -595,9 +621,9 @@ public partial class App : Application
         // to the elevated collector, feeding #23's aggregation seam through
         // the same store. The Self-footprint meter above measures THIS
         // process's writes, so the deep-scan ingestion overhead is included in
-        // the footprint (dogfooding, Design A). The Advanced-view control is
-        // ticket #26; the mechanism is wired here and driven by the flows (and
-        // the headless verification hooks). Start() reconnects when the config
+        // the footprint (dogfooding, Design A). The Advanced-view control
+        // (ticket #26) reads this controller's state per projection and raises
+        // its enable/disable clicks here. Start() reconnects when the config
         // says enabled - the collector may still be running from before the
         // restart (it outlives app restarts within its grace window).
         if (_sqliteStore is not null)
@@ -769,10 +795,7 @@ public partial class App : Application
 
     /// <summary>
     /// The Deep-scan state changed (ticket #24): connected/enabled/degraded
-    /// transitions from the controller's connection loop (any thread). The
-    /// Advanced-view control that will READ this state is ticket #26; until
-    /// then the transitions are logged - the hardware runs' verification
-    /// reads them from the process output.
+    /// transitions from the controller's connection loop (any thread).
     /// </summary>
     private void OnDeepScanStateChanged()
     {
@@ -785,6 +808,126 @@ public partial class App : Application
         Debug.WriteLine(
             $"[ssd-watchdog] deep-scan state: enabled={controller.IsEnabled}, " +
             $"connected={controller.IsCollectorConnected}, degraded={controller.IsDegraded}.");
+
+        // Ticket #26: the Advanced view's control reads this state per
+        // projection; re-project when the observed tuple ACTUALLY changed -
+        // the reconnect loop re-fires the event every few seconds while the
+        // collector is absent, and only a real transition moves the UI.
+        (bool enabled, bool connected, bool degraded) observed =
+            (controller.IsEnabled, controller.IsCollectorConnected, controller.IsDegraded);
+        if (_lastDeepScanObserved == observed)
+        {
+            return;
+        }
+
+        _lastDeepScanObserved = observed;
+        ReprojectDeepScanState();
+    }
+
+    /// <summary>
+    /// One click on the Deep-scan control (ticket #26): the App owns the
+    /// flows. Enable drives the disclosed lifecycle (one admin prompt + the
+    /// per-user sign-in task); Disable stops the collector and removes the
+    /// task. The elevated launch blocks on the UAC prompt, so the flow runs
+    /// OFF the UI thread (the SmartEnableCoordinator precedent); the click
+    /// marks the control busy synchronously and the line carries the wait
+    /// state until the flow resolves.
+    /// </summary>
+    private void HandleDeepScanToggleRequested(object? sender, EventArgs e)
+    {
+        DeepScanController? controller = _deepScanController;
+        if (controller is null || _deepScanBusy)
+        {
+            return;
+        }
+
+        _ = controller.IsEnabled
+            ? RunDeepScanDisableAsync(controller)
+            : RunDeepScanEnableAsync(controller);
+    }
+
+    private async Task RunDeepScanEnableAsync(DeepScanController controller)
+    {
+        _deepScanBusy = true;
+        _deepScanMessage = AdvancedViewCopy.DeepScanAwaitingPromptStatus;
+        ReprojectDeepScanState();
+
+        try
+        {
+            DeepScanEnableResult result = await Task.Run(() => controller.EnableAsync());
+            _deepScanMessage = result.Outcome switch
+            {
+                // Enabled: the state speaks for itself (the on-status line);
+                // cancelled/failed: the honest, plain-language outcome - the
+                // elevation is NEVER retried automatically.
+                DeepScanEnableOutcome.Enabled => null,
+                DeepScanEnableOutcome.Cancelled => AdvancedViewCopy.DeepScanCancelledStatus,
+                _ => AdvancedViewCopy.DeepScanFailedStatus,
+            };
+        }
+        catch (Exception ex)
+        {
+            // The flow classifies its own failures; a defensive catch keeps
+            // the line honest whatever happens (never a stranded busy state).
+            Debug.WriteLine($"[ssd-watchdog] deep-scan enable flow failed: {ex.Message}");
+            _deepScanMessage = AdvancedViewCopy.DeepScanFailedStatus;
+        }
+        finally
+        {
+            _deepScanBusy = false;
+            ReprojectDeepScanState();
+        }
+    }
+
+    private async Task RunDeepScanDisableAsync(DeepScanController controller)
+    {
+        _deepScanBusy = true;
+        _deepScanMessage = AdvancedViewCopy.DeepScanTurningOffStatus;
+        ReprojectDeepScanState();
+
+        try
+        {
+            DeepScanDisableResult result = await Task.Run(() => controller.DisableAsync());
+            _deepScanMessage = result.Outcome == DeepScanDisableOutcome.Disabled
+                ? null // the off-state disclosure speaks for itself
+                : AdvancedViewCopy.DeepScanDisableFailedStatus;
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"[ssd-watchdog] deep-scan disable flow failed: {ex.Message}");
+            _deepScanMessage = AdvancedViewCopy.DeepScanDisableFailedStatus;
+        }
+        finally
+        {
+            _deepScanBusy = false;
+            ReprojectDeepScanState();
+        }
+    }
+
+    /// <summary>
+    /// Re-projects the last snapshot so the Deep-scan control shows its new
+    /// state straight away (the user just clicked, or the controller's state
+    /// transitioned). The change may come from any thread; the projection is
+    /// UI-thread-owned, like every other update here.
+    /// </summary>
+    private void ReprojectDeepScanState()
+    {
+        var window = _mainWindow;
+        if (window is null)
+        {
+            return;
+        }
+
+        try
+        {
+            window.Dispatcher.BeginInvoke(() => window.ReprojectLastSnapshot());
+        }
+        catch (Exception ex)
+        {
+            // Shutdown noise: the dispatcher is gone with the app - nothing
+            // left to re-project.
+            Debug.WriteLine($"[ssd-watchdog] deep-scan re-project skipped: {ex.Message}");
+        }
     }
 
     /// <summary>
