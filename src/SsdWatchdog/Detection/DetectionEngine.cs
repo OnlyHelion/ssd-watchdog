@@ -130,6 +130,26 @@ public sealed class DetectionEngine
     private readonly Dictionary<string, List<(DateTimeOffset Time, double Bytes)>> _budgetChunks = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
+    /// Guards the attribution window (ticket #25): fed from the deep-scan
+    /// collector's commit path (any thread, via the composition root) and
+    /// seeded at startup, read by the monitor thread's projection. Same
+    /// cheap-insurance shape as the wear gate.
+    /// </summary>
+    private readonly object _attributionGate = new();
+
+    /// <summary>
+    /// Process -> attribution chunks (time, file path, drive, bytes) inside
+    /// the rolling 24 h window (ticket #25): the file-level figures behind a
+    /// daily-budget incident's Advanced-timeline detail. Fed through the
+    /// tuple seam <see cref="FeedAttributionChunks"/> - the composition root
+    /// wires the collector's committed rows in live and seeds the window from
+    /// persisted file-level rows at startup. The engine stays Persistence-
+    /// free: the tuple carries the drive (derived upstream, single-sourced at
+    /// the rollup row), and the window never touches a store.
+    /// </summary>
+    private readonly Dictionary<string, List<(DateTimeOffset Time, string FilePath, string? Drive, long Bytes)>> _attributionChunks = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
     /// Guards the incident lifecycle state (_activeIncidents/_activeMatches/
     /// _activeMatchList): the monitor thread raises and re-fires incidents
     /// through <see cref="Advance"/>, while the UI thread dismisses and reads
@@ -273,6 +293,91 @@ public sealed class DetectionEngine
             .ToList();
 
     /// <summary>
+    /// Per-process attribution over the rolling 24 h window (ticket #25):
+    /// each process's writes grouped by volume (drive) and by file, biggest
+    /// first - the figures behind a daily-budget incident's Advanced-
+    /// timeline detail. Processes with no in-window data are absent.
+    /// Allowlisted writers are included like every other writer (ticket #7's
+    /// suppression is an alerting rule: "suppressed, not hidden"). Ordering:
+    /// processes biggest-total first (ties alphabetical, like
+    /// <see cref="ProcessWriteTotals"/>); within a process, volumes biggest
+    /// first (ties by drive ordinal) and files biggest first (ties by path
+    /// ordinal, the aggregator's convention). Read from the monitor thread
+    /// (the loop publishes with it); guarded against the feed thread.
+    /// </summary>
+    public IReadOnlyList<ProcessAttribution> ProcessAttributions()
+    {
+        lock (_attributionGate)
+        {
+            PruneAgedAttributionChunks(_clock.Now.AddHours(-24));
+
+            var result = new List<ProcessAttribution>();
+            foreach (var (processName, chunks) in _attributionChunks)
+            {
+                if (chunks.Count == 0)
+                {
+                    continue;
+                }
+
+                result.Add(new ProcessAttribution(processName, GroupVolumes(chunks), GroupFiles(chunks)));
+            }
+
+            return result
+                .OrderByDescending(a => a.Files.Sum(f => f.WriteBytes))
+                .ThenBy(a => a.ProcessName, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+        }
+    }
+
+    /// <summary>
+    /// The window's chunks grouped by drive: biggest volume first, ties by
+    /// drive ordinal. A null drive (a path with no drive-letter root) is one
+    /// group like any other - attribution degrades to unknown, never to a
+    /// wrong drive. The display key keeps the group's earliest chunk's
+    /// casing (first seen; the upstream derivation is canonical).
+    /// </summary>
+    private static IReadOnlyList<VolumeTotal> GroupVolumes(
+        IReadOnlyList<(DateTimeOffset Time, string FilePath, string? Drive, long Bytes)> chunks)
+    {
+        return chunks
+            .GroupBy(c => c.Drive, StringComparer.OrdinalIgnoreCase)
+            .Select(group =>
+            {
+                var earliest = group.Min(c => c.Time);
+                return new VolumeTotal(
+                    group.First(c => c.Time == earliest).Drive,
+                    group.Sum(c => c.Bytes));
+            })
+            .OrderByDescending(v => v.WriteBytes)
+            .ThenBy(v => v.Drive, StringComparer.Ordinal)
+            .ToList();
+    }
+
+    /// <summary>
+    /// The window's chunks grouped by file path (case-insensitive, Windows
+    /// semantics): biggest file first, ties by path ordinal (the aggregator's
+    /// convention - the shape is reproducible). The display casing keeps the
+    /// group's earliest chunk's path (first seen; later case variants of the
+    /// same file merge into one figure).
+    /// </summary>
+    private static IReadOnlyList<FileTotal> GroupFiles(
+        IReadOnlyList<(DateTimeOffset Time, string FilePath, string? Drive, long Bytes)> chunks)
+    {
+        return chunks
+            .GroupBy(c => c.FilePath, StringComparer.OrdinalIgnoreCase)
+            .Select(group =>
+            {
+                var earliest = group.Min(c => c.Time);
+                return new FileTotal(
+                    group.First(c => c.Time == earliest).FilePath,
+                    group.Sum(c => c.Bytes));
+            })
+            .OrderByDescending(f => f.WriteBytes)
+            .ThenBy(f => f.FilePath, StringComparer.Ordinal)
+            .ToList();
+    }
+
+    /// <summary>
     /// Seeds the rolling 24 h budget window at startup from persisted rollup
     /// rows, so a mid-day restart continues the day's figures (the leaderboard
     /// 's copy says "last 24 hours"; the daily budget is an absolute allowance
@@ -295,6 +400,60 @@ public sealed class DetectionEngine
             var list = _budgetChunks.TryGetValue(processName, out var existing) ? existing : [];
             list.Add((time, bytes));
             _budgetChunks[processName] = list;
+        }
+    }
+
+    /// <summary>
+    /// Feeds the attribution window (ticket #25): per-process per-file write
+    /// chunks (time, file path, drive, bytes) in, the rolling 24 h window out.
+    /// The ONE tuple-shaped input - the budget-window seed pattern, and the
+    /// engine stays Persistence-free: the composition root calls it at
+    /// startup to seed the window from persisted file-level rows (a mid-day
+    /// restart continues the figures like the budget window does; seeded
+    /// chunks carry their true minute stamps and age out at their real time),
+    /// and wires the deep-scan collector's committed rows through it live.
+    /// Chunks at or beyond the window edge age out at the same exclusive edge
+    /// the budget window uses; invalid entries (non-positive bytes, blank
+    /// process name or path) are skipped. Safe from any thread (gated).
+    /// </summary>
+    public void FeedAttributionChunks(
+        IReadOnlyList<(string ProcessName, DateTimeOffset Time, string FilePath, string? Drive, long Bytes)> chunks)
+    {
+        lock (_attributionGate)
+        {
+            var windowStart = _clock.Now.AddHours(-24);
+
+            foreach (var (processName, time, filePath, drive, bytes) in chunks)
+            {
+                if (bytes <= 0 || string.IsNullOrWhiteSpace(processName) || string.IsNullOrWhiteSpace(filePath))
+                {
+                    continue;
+                }
+
+                if (time <= windowStart)
+                {
+                    continue; // aged out: the budget window's exclusive edge
+                }
+
+                var list = _attributionChunks.TryGetValue(processName, out var existing) ? existing : [];
+                list.Add((time, filePath, drive, bytes));
+                _attributionChunks[processName] = list;
+            }
+
+            PruneAgedAttributionChunks(windowStart);
+        }
+    }
+
+    /// <summary>
+    /// Drops every window chunk at or beyond the exclusive 24 h edge (the
+    /// same edge <see cref="RaiseDailyBudgets"/> applies to the budget
+    /// chunks). Called under <see cref="_attributionGate"/>.
+    /// </summary>
+    private void PruneAgedAttributionChunks(DateTimeOffset windowStart)
+    {
+        foreach (var list in _attributionChunks.Values)
+        {
+            list.RemoveAll(c => c.Time <= windowStart);
         }
     }
 
