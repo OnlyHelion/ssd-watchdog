@@ -259,8 +259,16 @@
                                                 Margin="8,0,0,0"
                                                 VerticalAlignment="Center"
                                                 AutomationProperties.Name="Enable SMART on this drive"
-                                                Visibility="{Binding ShowSmartEnable, Converter={StaticResource BoolToVisibilityConverter}}"
+                                                Visibility="{Binding ShowSmartEnableButton, Converter={StaticResource BoolToVisibilityConverter}}"
                                                 Click="SmartEnableButton_Click" />
+                                        <!-- In progress (ticket #12's refinement, the spinner round):
+                                             the small spinner takes the button's place on the click's
+                                             line until the post-enable refresh resolves, reverts, or
+                                             the absolute timeout ends it. -->
+                                        <loc:SmartEnableSpinner Style="{StaticResource SmartEnableSpinnerStyle}"
+                                                                Margin="8,0,0,0"
+                                                                VerticalAlignment="Center"
+                                                                Visibility="{Binding ShowSmartEnableSpinner, Converter={StaticResource BoolToVisibilityConverter}}" />
                                     </StackPanel>
 
                                     <!-- Facts: written/TBW, power-on, health. -->
@@ -474,8 +482,16 @@
                                                     Margin="8,0,0,0"
                                                     VerticalAlignment="Center"
                                                     AutomationProperties.Name="Enable SMART on this drive"
-                                                    Visibility="{Binding ShowSmartEnable, Converter={StaticResource BoolToVisibilityConverter}}"
+                                                    Visibility="{Binding ShowSmartEnableButton, Converter={StaticResource BoolToVisibilityConverter}}"
                                                     Click="SmartEnableButton_Click" />
+                                            <!-- In progress (ticket #12's refinement, the spinner round):
+                                                 the small spinner takes the button's place on the click's
+                                                 line until the post-enable refresh resolves, reverts, or
+                                                 the absolute timeout ends it. -->
+                                            <loc:SmartEnableSpinner Style="{StaticResource SmartEnableSpinnerStyle}"
+                                                                    Margin="8,0,0,0"
+                                                                    VerticalAlignment="Center"
+                                                                    Visibility="{Binding ShowSmartEnableSpinner, Converter={StaticResource BoolToVisibilityConverter}}" />
                                         </StackPanel>
                                         <TextBlock Text="{Binding FactsLine}"
                                                    FontSize="12.5" TextWrapping="Wrap"

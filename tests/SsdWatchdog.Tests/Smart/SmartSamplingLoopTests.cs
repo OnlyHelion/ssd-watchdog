@@ -35,6 +35,12 @@ public class SmartSamplingLoopTests
 
         public Exception? ThrowOn { get; set; }
 
+        /// <summary>When set, the TARGETED read (the post-enable re-read)
+        /// throws instead of reading - the re-read-blew-up shape (ticket
+        /// #12's refinement, the spinner round: the Enable flow reverts its
+        /// spinner on the Failed verdict).</summary>
+        public Exception? ThrowOnTargeted { get; set; }
+
         /// <summary>The targeted reads the post-enable path made (ticket #12's
         /// refinement): how many, and which device/hint they addressed.</summary>
         public int TargetedReadCount { get; private set; }
@@ -80,6 +86,11 @@ public class SmartSamplingLoopTests
         {
             TargetedReadCount++;
             TargetedReads.Add((device, typeHint));
+
+            if (ThrowOnTargeted is not null)
+            {
+                throw ThrowOnTargeted;
+            }
 
             if (_targeted.Count > 1)
             {
@@ -323,8 +334,13 @@ public class SmartSamplingLoopTests
         var loop = NewLoop(reader, map, published);
 
         await loop.SampleAndPublishAsync(CancellationToken.None);
-        await loop.PostEnableRefreshAsync("/dev/sdb", "sat", CancellationToken.None);
+        SmartPostEnableRefreshOutcome outcome =
+            await loop.PostEnableRefreshAsync("/dev/sdb", "sat", CancellationToken.None);
 
+        // Ticket #12's refinement, the spinner round: the verdict the Enable
+        // flow waits on - the device reads now (the spinner's settle rides
+        // the publish this call made).
+        Assert.Equal(SmartPostEnableRefreshOutcome.Readable, outcome);
         Assert.Equal(1, reader.ReadCount); // the cycle's fleet read: untouched by this path
         Assert.Equal(1, reader.TargetedReadCount);
         Assert.Equal(("/dev/sdb", "sat"), reader.TargetedReads.Single());
@@ -356,12 +372,18 @@ public class SmartSamplingLoopTests
         var loop = NewLoop(reader, map, published);
 
         await loop.SampleAndPublishAsync(CancellationToken.None);
-        await loop.PostEnableRefreshAsync("/dev/sdb", null, CancellationToken.None);
+        SmartPostEnableRefreshOutcome outcome =
+            await loop.PostEnableRefreshAsync("/dev/sdb", null, CancellationToken.None);
 
         var observations = published[1];
         var sdb = observations.Single(o => o.Snapshot.DeviceName == "/dev/sdb");
         Assert.False(sdb.Snapshot.IsReadable);
         Assert.Equal(SmartSupportState.Disabled, sdb.Snapshot.SmartSupport);
+
+        // Ticket #12's refinement, the spinner round: the verdict says
+        // nothing changed - the Enable flow reverts its spinner on it (the
+        // notice + button come back).
+        Assert.Equal(SmartPostEnableRefreshOutcome.StillUnreadable, outcome);
     }
 
     [Fact]
@@ -378,10 +400,99 @@ public class SmartSamplingLoopTests
         var loop = NewLoop(reader, map, published);
 
         await loop.SampleAndPublishAsync(CancellationToken.None);
-        await loop.PostEnableRefreshAsync("/dev/sdb", null, CancellationToken.None);
+        SmartPostEnableRefreshOutcome outcome =
+            await loop.PostEnableRefreshAsync("/dev/sdb", null, CancellationToken.None);
 
         Assert.Equal(1, reader.TargetedReadCount);
         Assert.Single(published); // only the cycle's publish: the refresh stayed silent
+
+        // Ticket #12's refinement, the spinner round: nothing readable at
+        // all - the verdict says so, and the Enable flow reverts on it.
+        Assert.Equal(SmartPostEnableRefreshOutcome.NoSnapshot, outcome);
+    }
+
+    [Fact]
+    public async Task PostEnableRefreshWithoutAPublishedFleetReportsNotPublished()
+    {
+        // No hourly cycle has published yet: the targeted read is honest
+        // (the device reads) but there is no fleet to merge into - nothing
+        // publishes, and the verdict says the next cycle carries it.
+        var reader = new FakeSmartReader();
+        reader.ScriptTargeted(Snap("/dev/sdb", "Drive B"));
+        var map = new FakeDriveMap().WithLetter("/dev/sdb", "E:");
+        var published = new List<IReadOnlyList<SmartWearObservation>>();
+        var loop = NewLoop(reader, map, published);
+
+        SmartPostEnableRefreshOutcome outcome =
+            await loop.PostEnableRefreshAsync("/dev/sdb", null, CancellationToken.None);
+
+        Assert.Equal(SmartPostEnableRefreshOutcome.NotPublished, outcome);
+        Assert.Empty(published); // nothing published: the line stays until the cycle
+    }
+
+    [Fact]
+    public async Task PostEnableRefreshWhoseReadFailsReportsFailed()
+    {
+        // The targeted read blew up (device busy, timeout...): the verdict
+        // says Failed - nothing published (the line stays until the next
+        // cycle), and the Enable flow reverts its spinner on it.
+        var reader = new FakeSmartReader { ThrowOnTargeted = new InvalidOperationException("device busy") };
+        reader.Script([Snap("/dev/sda", "Drive A")]);
+        var map = new FakeDriveMap().WithLetter("/dev/sda", "C:");
+        var published = new List<IReadOnlyList<SmartWearObservation>>();
+        var loop = NewLoop(reader, map, published);
+        await loop.SampleAndPublishAsync(CancellationToken.None);
+
+        SmartPostEnableRefreshOutcome outcome =
+            await loop.PostEnableRefreshAsync("/dev/sdb", null, CancellationToken.None);
+
+        Assert.Equal(SmartPostEnableRefreshOutcome.Failed, outcome);
+        Assert.Single(published); // only the cycle's publish: the failed read stayed silent
+    }
+
+    [Fact]
+    public async Task SchedulePostEnableRefreshResolvesWithTheVerdict()
+    {
+        // The scheduling shape the Enable flow waits on (ticket #12's
+        // refinement, the spinner round): the returned task resolves with
+        // what the re-read concluded - the delay injected at zero (the wait
+        // around the seam is timing, not behaviour).
+        var reader = new FakeSmartReader();
+        reader.Script([Snap("/dev/sda", "Drive A")]);
+        reader.ScriptTargeted(Snap("/dev/sdb", "Drive B"));
+        var map = new FakeDriveMap().WithLetter("/dev/sda", "C:").WithLetter("/dev/sdb", "E:");
+        var published = new List<IReadOnlyList<SmartWearObservation>>();
+        var loop = NewLoop(reader, map, published);
+        await loop.SampleAndPublishAsync(CancellationToken.None);
+
+        Task<SmartPostEnableRefreshOutcome> verdict = loop.SchedulePostEnableRefresh("/dev/sdb", "sat");
+        SmartPostEnableRefreshOutcome outcome = await verdict;
+
+        Assert.Equal(SmartPostEnableRefreshOutcome.Readable, outcome);
+        Assert.Equal(("/dev/sdb", "sat"), reader.TargetedReads.Single());
+    }
+
+    [Fact]
+    public async Task ANewerClickSupersedesThePendingRefreshAndBothHearAVerdict()
+    {
+        // One pending refresh at a time (the fresher intent wins): the
+        // superseded refresh resolves Superseded - the waiting Enable flow
+        // always hears a verdict, so its spinner never waits on a dead task.
+        var reader = new FakeSmartReader();
+        reader.Script([Snap("/dev/sda", "Drive A")]);
+        reader.ScriptTargeted(Snap("/dev/sdb", "Drive B"));
+        var map = new FakeDriveMap().WithLetter("/dev/sda", "C:").WithLetter("/dev/sdb", "E:");
+        var published = new List<IReadOnlyList<SmartWearObservation>>();
+        var loop = NewLoop(reader, map, published, postEnableRefreshDelay: TimeSpan.FromMilliseconds(200));
+        await loop.SampleAndPublishAsync(CancellationToken.None);
+
+        Task<SmartPostEnableRefreshOutcome> first = loop.SchedulePostEnableRefresh("/dev/sda", null);
+        await Task.Delay(20); // the first refresh is inside its delay when...
+        Task<SmartPostEnableRefreshOutcome> second = loop.SchedulePostEnableRefresh("/dev/sdb", "sat");
+
+        Assert.Equal(SmartPostEnableRefreshOutcome.Superseded, await first); // ...the newer click replaces it
+        Assert.Equal(SmartPostEnableRefreshOutcome.Readable, await second);  // the fresher intent runs
+        Assert.Single(reader.TargetedReads); // only the fresher intent ever read
     }
 
     [Fact]

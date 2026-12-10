@@ -328,6 +328,100 @@ public class AdvancedViewDataTests
         Assert.True(card.ShowSmartEnable);
         Assert.Equal("/dev/sdb", card.SmartDeviceName);
         Assert.Equal("sat", card.SmartTypeHint);
+
+        // Ticket #12's refinement, the spinner round: no Enable action in
+        // progress -> the button is the card's action (the spinner stays
+        // hidden).
+        Assert.True(card.ShowSmartEnableButton);
+        Assert.False(card.ShowSmartEnableSpinner);
+    }
+
+    [Fact]
+    public void AnInProgressDriveCardSwapsTheButtonForTheSpinner()
+    {
+        // Ticket #12's refinement, the spinner round: the device's Enable
+        // action is in progress - the card keeps the sentence but the
+        // SPINNER takes the [Enable] button's place until the post-enable
+        // refresh resolves, reverts, or the absolute timeout ends it.
+        var data = AdvancedViewData.Build(
+            Snapshot(
+                NoLive, [],
+                driveStatuses:
+                [
+                    new DriveStatus(
+                        "E:", DriveState.Healthy, 0, [],
+                        new WearInfo(
+                            SmartAvailable: false,
+                            Source: WearSource.None,
+                            PercentOfRatedEndurance: null,
+                            WrittenTb: null,
+                            RatedTbwTb: null,
+                            HealthPassed: null,
+                            PowerOnHours: null,
+                            TemperatureC: null,
+                            ReallocatedSectors: null,
+                            PendingSectors: null,
+                            UncorrectableSectors: null,
+                            SpareAvailablePercent: null,
+                            ModelName: "ST4000DM004-2CV104",
+                            SmartSupport: SmartSupportState.Disabled,
+                            DeviceName: "/dev/sdb",
+                            TypeHint: "sat")),
+                ]),
+            _ => null,
+            device => device == "/dev/sdb");
+
+        var card = Assert.Single(data.DriveCards);
+        Assert.Equal("SMART is switched off on this drive", card.NoteText); // the sentence stays...
+        Assert.True(card.ShowSmartEnable);
+        Assert.False(card.ShowSmartEnableButton);  // ...the button is gone...
+        Assert.True(card.ShowSmartEnableSpinner);  // ...the spinner takes its place.
+    }
+
+    [Fact]
+    public void AnInProgressNamedDeviceCardSwapsTheButtonForTheSpinner()
+    {
+        // The named-device card kind shares the state (one coordinator, both
+        // views' card kinds).
+        var data = AdvancedViewData.Build(
+            Snapshot(
+                NoLive,
+                [],
+                [Report(null, "/dev/sdh", null, smartAvailable: false,
+                    smartSupport: SmartSupportState.Disabled, typeHint: null)]),
+            _ => null,
+            device => device == "/dev/sdh");
+
+        var card = Assert.Single(data.NamedDevices);
+        Assert.Equal("SMART is switched off on this drive", card.NoteText);
+        Assert.True(card.ShowSmartEnable);
+        Assert.False(card.ShowSmartEnableButton);
+        Assert.True(card.ShowSmartEnableSpinner);
+    }
+
+    [Fact]
+    public void TheSpinnerOnlyEverSitsOnTheSwitchedOffNotice()
+    {
+        // Even with EVERY device's action "in progress", the spinner renders
+        // with the switched-off notice only: a readable card or a genuine
+        // read failure carries neither the button nor the spinner (the
+        // existing "the button belongs to the notice only" contract,
+        // spinner round included).
+        var data = AdvancedViewData.Build(
+            Snapshot(
+                NoLive, [],
+                driveStatuses: [new DriveStatus("C:", DriveState.Healthy, 0, [], Wear(12, 1200))],
+                deviceWearReports: [Report(null, "/dev/sde", null, smartAvailable: false)]),
+            _ => null,
+            _ => true);
+
+        var driveCard = Assert.Single(data.DriveCards);
+        Assert.False(driveCard.ShowSmartEnableButton);
+        Assert.False(driveCard.ShowSmartEnableSpinner);
+
+        var namedCard = Assert.Single(data.NamedDevices);
+        Assert.False(namedCard.ShowSmartEnableButton);
+        Assert.False(namedCard.ShowSmartEnableSpinner);
     }
 
     [Fact]
@@ -574,6 +668,8 @@ public class AdvancedViewDataTests
         Assert.Equal(source.ShowSmartEnable, target.ShowSmartEnable);
         Assert.Equal(source.SmartDeviceName, target.SmartDeviceName);
         Assert.Equal(source.SmartTypeHint, target.SmartTypeHint);
+        Assert.Equal(source.ShowSmartEnableButton, target.ShowSmartEnableButton);
+        Assert.Equal(source.ShowSmartEnableSpinner, target.ShowSmartEnableSpinner);
         Assert.Equal(source.HasTrend, target.HasTrend);
         Assert.Equal(source.Trend, target.Trend);
         Assert.Equal(source.TrendText, target.TrendText);
@@ -655,5 +751,52 @@ public class AdvancedViewDataTests
         Assert.False(target.ShowSmartEnable); // the notice is gone...
         Assert.Null(target.NoteText);          // ...with its sentence...
         Assert.Equal("12.0", target.WearPercentText); // ...and real data shows.
+    }
+
+    [Fact]
+    public void AnEnableActionInFlightRefreshesTheCardInPlaceToTheSpinner()
+    {
+        // Ticket #12's refinement, the spinner round, at the projection
+        // seam: the same drive set, the clicked device's action now in
+        // progress - the in-place refresh must carry the card from the
+        // notice + button to the notice + SPINNER (the containers never
+        // rebuild, and the sentence stays).
+        var disabledWear = new WearInfo(
+            SmartAvailable: false,
+            Source: WearSource.None,
+            PercentOfRatedEndurance: null,
+            WrittenTb: null,
+            RatedTbwTb: null,
+            HealthPassed: null,
+            PowerOnHours: null,
+            TemperatureC: null,
+            ReallocatedSectors: null,
+            PendingSectors: null,
+            UncorrectableSectors: null,
+            SpareAvailablePercent: null,
+            ModelName: "ST4000DM004-2CV104",
+            SmartSupport: SmartSupportState.Disabled,
+            DeviceName: "/dev/sdb",
+            TypeHint: "sat");
+
+        var first = AdvancedViewData.Build(
+            Snapshot(NoLive, [],
+                driveStatuses: [new DriveStatus("E:", DriveState.Healthy, 0, [], disabledWear)]),
+            _ => null);
+
+        DriveCardViewModel target = first.DriveCards[0];
+        Assert.True(target.ShowSmartEnableButton); // the click's starting point...
+
+        var second = AdvancedViewData.Build(
+            Snapshot(NoLive, [],
+                driveStatuses: [new DriveStatus("E:", DriveState.Healthy, 0, [], disabledWear)]),
+            _ => null,
+            device => device == "/dev/sdb"); // ...the click's result: in progress.
+
+        Assert.True(AdvancedViewData.RefreshDriveCards([target], second.DriveCards));
+
+        Assert.Equal("SMART is switched off on this drive", target.NoteText); // the sentence stays...
+        Assert.False(target.ShowSmartEnableButton); // ...the button is gone...
+        Assert.True(target.ShowSmartEnableSpinner); // ...the spinner takes its place.
     }
 }
