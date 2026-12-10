@@ -76,6 +76,51 @@ public class SimpleViewDataTests
         Assert.Equal("Chrome wrote 2.0 GB, mostly to e:", row.Title);
     }
 
+    [Fact]
+    public void BudgetProblemJoinCopesWithTheInstanceSuffix()
+    {
+        // The code-review fix's mirror of #26's join coping: the budget
+        // episode's subject carries the PDH instance form ("chrome#23") while
+        // the attribution window's keys are the collector's base names
+        // ("chrome"). The join normalises the subject the same way the
+        // Advanced timeline does - so a suffixed subject still fires the
+        // drive mention and nests under the top drive's row (the copy keeps
+        // the subject as the engine saw it; the app presents raw instance
+        // names everywhere else too).
+        var placement = SimpleViewData.BuildBudgetProblems(
+            [BudgetEpisode("chrome#23")],
+            [ChromeAttribution],
+            ["C:", "E:"]);
+
+        var nested = Assert.Single(placement.NestedByDrive);
+        Assert.Equal("E:", nested.Key);
+        var row = Assert.Single(nested.Value);
+        Assert.Equal("chrome#23 wrote 14.2 GB, mostly to E:", row.Title);
+        Assert.Null(row.Hint);
+        Assert.Empty(placement.Residual);
+    }
+
+    [Fact]
+    public void BudgetProblemJoinDoesNotOverJoinADifferentProcess()
+    {
+        // The coping's boundary: normalising the instance suffix must not
+        // join a genuinely DIFFERENT process - "chrome#23" normalises to
+        // "chrome", which is not "chromium". The row keeps today's copy +
+        // the hint (the no-data fallback), never a wrong drive mention.
+        var placement = SimpleViewData.BuildBudgetProblems(
+            [BudgetEpisode("chrome#23")],
+            [new ProcessAttribution(
+                "chromium",
+                [new VolumeTotal("E:", 9_000_000_000)],
+                [])],
+            ["C:", "E:"]);
+
+        Assert.Empty(placement.NestedByDrive);
+        var row = Assert.Single(placement.Residual);
+        Assert.Equal("chrome#23 has written more than its usual amount today.", row.Title);
+        Assert.NotNull(row.Hint);
+    }
+
     // ---------- without data: today's copy + the discovery hint ----------
 
     [Fact]
