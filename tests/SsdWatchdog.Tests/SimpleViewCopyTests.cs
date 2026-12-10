@@ -231,11 +231,53 @@ public class SimpleViewCopyTests
     }
 
     [Fact]
-    public void BudgetProblemDriveLineFallsToMegabytesBelowAGigabyte()
+    public void BudgetProblemTodayLineFallsToMegabytesBelowAGigabyte()
     {
         Assert.Equal(
             "backup wrote 512.3 MB, mostly to C:",
             SimpleViewCopy.BudgetProblemDriveLine("backup", 512_300_000, "C:"));
+    }
+
+    [Fact]
+    public void BudgetProblemTodayLineIsThePlainLanguageProblemCopy()
+    {
+        // Without data: today's copy - the plain-language description of the
+        // problem the app already uses (the toast's wording), reusable as the
+        // Simple-view row's line. No jargon ("budget" stays out of the words).
+        Assert.Equal(
+            "chrome has written more than its usual amount today.",
+            SimpleViewCopy.BudgetProblemTodayLine("chrome"));
+    }
+
+    [Fact]
+    public void BudgetProblemTodayLineNeverDriftsFromTheToastWording()
+    {
+        // The same problem in the same words on both surfaces: one shared
+        // template in the copy seam (the SignatureNote precedent - keeping
+        // both surfaces' templates together is what stops them drifting).
+        Assert.Equal(
+            SimpleViewCopy.ToastHeadline(BudgetIncident("chrome")),
+            SimpleViewCopy.BudgetProblemTodayLine("chrome"));
+    }
+
+    [Fact]
+    public void DeepScanDiscoveryHintIsTheTicketOneLiner()
+    {
+        // The one-line discovery hint (ticket #27, user story 18): "Deep scan"
+        // is the feature name (glossary); the hint points at where the files
+        // live - the Advanced view. Plain language, no jargon.
+        Assert.Equal(
+            "Deep scan in the Advanced view shows which files.",
+            SimpleViewCopy.DeepScanDiscoveryHint);
+    }
+
+    [Fact]
+    public void BudgetProblemsPanelHeaderIsPlainLanguage()
+    {
+        // The residual panel's header (ticket #27): plain language, matching
+        // the card's own words ("usual amount"); no jargon ("budget" stays
+        // out of the words, like every Simple-view string).
+        Assert.Equal("WRITING MORE THAN USUAL", SimpleViewCopy.WritingMoreThanUsualHeader);
     }
 
     // ---------- plain-language rules over all copy ----------
@@ -281,6 +323,14 @@ public class SimpleViewCopyTests
             // templates join the sweep too.
             SimpleViewCopy.SignatureNote(vendorConfirmed: true, "NVIDIA graphics driver"),
             SimpleViewCopy.SignatureNote(vendorConfirmed: false, "AMD graphics software"),
+            // DELIBERATE UPDATE (ticket #27): the budget-problem strings join
+            // the sweep - the plain-language rule holds over the Simple view's
+            // new surface too ("budget" itself stays out of the words).
+            SimpleViewCopy.BudgetProblemDriveLine("chrome", 16_000_000_000, "E:"),
+            SimpleViewCopy.BudgetProblemDriveLine("backup", 512_300_000, "C:"),
+            SimpleViewCopy.BudgetProblemTodayLine("chrome"),
+            SimpleViewCopy.DeepScanDiscoveryHint,
+            SimpleViewCopy.WritingMoreThanUsualHeader,
         ];
 
         foreach (var line in allCopy)
