@@ -103,7 +103,49 @@
         e_sqlite3.dll). Raw ADO.NET, no EF Core: the footprint stays small.
     -->
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.16" />
+    <!--
+        Deep-scan ETW source (ticket #24, ADR-0002 GO): Microsoft-Windows-Kernel-File
+        via a dedicated named session. netstandard2.0 works on the net10.0-windows
+        target; the library's Windows 10+ requirement matches the app's support floor.
+        The built-in Kernel-File parser wires Create only - the collector decodes
+        Write/Close-family events through RegisteredTraceEventParser (TDH). See the
+        strip target below for the single-file publish weight this package drags in.
+    -->
+    <PackageReference Include="Microsoft.Diagnostics.Tracing.TraceEvent" Version="4.0.2" />
   </ItemGroup>
+
+  <!--
+    Single-file strip (ticket #24, carrying ticket #22's spike recipe - research
+    addendum A5): the TraceEvent package props add <None> CopyToOutputDirectory
+    items for four binaries a plain named-session consumer never loads:
+    build/native/<arch>/KernelTraceControl.dll (WPT kernel-trace-control P/Invoke,
+    lazy-loaded), build/native/<arch>/msdia140.dll (DIA symbol SDK), and the two
+    COM interop assemblies TraceReloggerLib.dll + Dia2Lib.dll (PerfView relogger/
+    symbols features). The strip removes those <None> items BEFORE
+    BeforeBuild/GetCopyToOutputDirectoryItems (hooking only BeforePublish is too
+    late - CopyToPublishDirectory=Always propagation is computed earlier).
+    Measured in THIS project's config (win-x64 RID): the native pair never
+    flows (the props' ProcessorArchitecture condition does not match a RID
+    build), and the COM pair (~82 KB) rides only the plain build output via a
+    NuGet copy path no item removal reaches - addendum A5: "no action needed
+    for single-file shipping". Verified: the publish output is the single exe
+    (+ pdb), all four absent, and the published exe runs. Set
+    StripTraceEvent=false to keep the items (e.g. for non-single-file builds
+    on configs where the native pair does flow).
+  -->
+  <PropertyGroup>
+    <StripTraceEvent Condition="'$(StripTraceEvent)' == ''">true</StripTraceEvent>
+  </PropertyGroup>
+  <Target Name="StripTraceEventBinaries"
+          BeforeTargets="BeforeBuild;GetCopyToOutputDirectoryItems"
+          Condition="'$(StripTraceEvent)' == 'true'">
+    <ItemGroup>
+      <_StripTraceEventCandidate Include="@(None)"
+          Condition="'%(Filename)' == 'KernelTraceControl' or '%(Filename)' == 'msdia140' or '%(Filename)' == 'TraceReloggerLib' or '%(Filename)' == 'Dia2Lib'" />
+      <None Remove="@(_StripTraceEventCandidate)" />
+    </ItemGroup>
+    <Message Text="STRIP-TRACEEVENT: removed [@(_StripTraceEventCandidate->'%(Filename)')] None items" Importance="high" />
+  </Target>
 
   <ItemGroup>
     <!--

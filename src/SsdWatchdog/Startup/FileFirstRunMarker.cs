@@ -11,8 +11,7 @@ namespace SsdWatchdog.Startup;
 public sealed class FileFirstRunMarker : IFirstRunMarker
 {
     private static string MarkerPath => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "SSD Watchdog",
+        AppDataDirectory.Get(),
         "first-run-complete");
 
     public bool HasCompletedFirstRun => File.Exists(MarkerPath);

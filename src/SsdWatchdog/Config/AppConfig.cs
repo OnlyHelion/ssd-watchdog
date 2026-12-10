@@ -17,9 +17,10 @@ public sealed record AppConfig(
     DetectionConfig Detection,
     MonitoringConfig Monitoring,
     PersistenceConfig Persistence,
-    ViewConfig View)
+    ViewConfig View,
+    DeepScanConfig DeepScan)
 {
     /// <summary>The built-in baseline (the spec's Detection-model numbers).</summary>
     public static AppConfig Defaults { get; } =
-        new(DetectionConfig.Defaults, MonitoringConfig.Defaults, PersistenceConfig.Defaults, ViewConfig.Defaults);
+        new(DetectionConfig.Defaults, MonitoringConfig.Defaults, PersistenceConfig.Defaults, ViewConfig.Defaults, DeepScanConfig.Defaults);
 }
