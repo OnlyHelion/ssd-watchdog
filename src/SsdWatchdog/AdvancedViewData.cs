@@ -155,13 +155,16 @@ public sealed class AdvancedViewData
             .Select(episode =>
             {
                 // Ticket #25: the budget incident's detail looks its process's
-                // attribution up by the episode's subject (the join is
-                // case-insensitive, like every other process-name join in the
-                // app). Other kinds never enrich.
+                // attribution up by the episode's subject. Ticket #26's join
+                // fix: the subject carries the PDH instance form ("OpenCode#3")
+                // while the attribution window's keys are the collector's base
+                // names ("opencode") - the known join limitation #25 handed
+                // over - so the subject is normalised (instance suffix + .exe,
+                // like FindAttributionForWriter) before the case-insensitive
+                // compare. Other kinds never enrich.
                 ProcessAttribution? budgetAttribution =
                     episode.Kind == IncidentKind.DailyBudgetExceeded && attribution is not null
-                        ? attribution.FirstOrDefault(a => string.Equals(
-                            a.ProcessName, episode.Subject, StringComparison.OrdinalIgnoreCase))
+                        ? FindAttributionForWriter(attribution, episode.Subject)
                         : null;
 
                 // Ticket #25's detail lines (null = no data = the row keeps

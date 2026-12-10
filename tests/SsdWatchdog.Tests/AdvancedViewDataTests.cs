@@ -1037,6 +1037,28 @@ public class AdvancedViewDataTests
         Assert.NotNull(row.FileDetail);
     }
 
+    [Fact]
+    public void AttributionLookupCopesWithTheInstanceSuffix()
+    {
+        // Ticket #26's join fix (the limitation #25 handed over): the budget
+        // episode's subject carries the PDH instance form ("OpenCode#3") while
+        // the attribution window's keys are the collector's base names
+        // ("opencode"). The row's detail joins through the normalised name -
+        // the same coping the drill-down's join uses - so a suffixed writer's
+        // incident still carries its file detail.
+        var episode = SmartFixtures.Episode(
+            IncidentKind.DailyBudgetExceeded, subject: "OpenCode#3", drive: null, topWriter: "OpenCode#3");
+        var attribution = new ProcessAttribution(
+            "opencode",
+            [new VolumeTotal("C:", 2_000_000_000)],
+            [new FileTotal(@"C:\session\transcript.jsonl", 2_000_000_000)]);
+
+        var row = Assert.Single(AdvancedViewData.BuildTimeline([episode], _ => null, [attribution]));
+
+        Assert.Equal("Top volumes: C: 2.0 GB", row.VolumeDetail);
+        Assert.Equal(@"Top files: C:\session\transcript.jsonl 2.0 GB", row.FileDetail);
+    }
+
     // ---------- Deep-scan control projection (ticket #26) ----------
 
     [Fact]
