@@ -25,6 +25,13 @@ public sealed record UiSnapshot(
     IReadOnlyList<ProcessWriteTotal> ProcessTotals,
     /// <summary>Incident episodes, newest first (open + dismissed history).</summary>
     IReadOnlyList<IncidentEpisode> Timeline,
+    /// <summary>
+    /// The engine's attribution projection (ticket #25): per-process top
+    /// volumes/files over the rolling 24 h window - the figures a daily-budget
+    /// timeline row's detail carries. Empty without Deep-scan data; the rows
+    /// then keep today's rendering.
+    /// </summary>
+    IReadOnlyList<ProcessAttribution> Attribution,
     /// <summary>Per-drive/day totals for the trend/sparkline (empty without persistence).</summary>
     IReadOnlyList<DriveDayRollup> DriveDays,
     /// <summary>Stored Self-footprint daily totals, oldest first (the cumulative figure).</summary>

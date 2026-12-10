@@ -24,7 +24,8 @@ public class AdvancedViewDataTests
         IReadOnlyList<DriveDayRollup>? driveDays = null,
         IReadOnlyList<DriveStatus>? driveStatuses = null,
         long? selfFootprintTodayBytes = null,
-        IReadOnlyList<SelfFootprintDay>? selfFootprintDays = null) =>
+        IReadOnlyList<SelfFootprintDay>? selfFootprintDays = null,
+        IReadOnlyList<ProcessAttribution>? attribution = null) =>
         new(
             new DetectionResult(DateTimeOffset.UtcNow, [], [], driveStatuses ?? [])
             {
@@ -38,6 +39,7 @@ public class AdvancedViewDataTests
             live,
             totals,
             [],
+            attribution ?? [],
             driveDays ?? [],
             selfFootprintDays ?? [],
             deviceWearReports ?? []);

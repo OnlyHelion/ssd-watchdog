@@ -776,6 +776,20 @@
                                                 <TextBlock Text="{Binding Body}"
                                                            FontSize="13" TextWrapping="Wrap"
                                                            Foreground="{StaticResource MutedTextBrush}" />
+                                                <!-- Budget-incident attribution detail (ticket #25):
+                                                     the top volumes + top files over the rolling
+                                                     window, when Deep-scan data exists. Null =
+                                                     collapsed: the row keeps today's rendering. -->
+                                                <TextBlock Text="{Binding VolumeDetail}"
+                                                           FontSize="12" TextWrapping="Wrap"
+                                                           Margin="0,3,0,0"
+                                                           Foreground="{StaticResource MutedTextBrush}"
+                                                           Visibility="{Binding VolumeDetail, Converter={StaticResource StringToVisibilityConverter}}" />
+                                                <TextBlock Text="{Binding FileDetail}"
+                                                           FontSize="12" TextWrapping="Wrap"
+                                                           Margin="0,2,0,0"
+                                                           Foreground="{StaticResource MutedTextBrush}"
+                                                           Visibility="{Binding FileDetail, Converter={StaticResource StringToVisibilityConverter}}" />
                                                 <TextBlock Text="{Binding LifecycleLine}"
                                                            FontSize="11.5"
                                                            Margin="0,3,0,0"
