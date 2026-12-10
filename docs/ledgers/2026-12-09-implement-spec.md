@@ -42,3 +42,10 @@
 - Checks: build 0 errors; suite 673/673 pre and post. Scratch isolation per #27 pattern (t32writer PDH instance + seeded rows; SSD_WATCHDOG_DATA_DIR); scratch killed at capture end - residue only installed 26024 + #31's 44388, both untouched.
 - Pre-check OK, awaiting user hand-check. Notes: %TEMP%\opencode\ssd-watchdog-notes\ticket-32-nested-card-alignment.md; evidence %TEMP%\opencode\ticket32-scratch\ (pre-fix/post-fix/no-data .png/-band/-uia/-summary).
 
+## Hand-check round 1 - #31 drill-down at the clicked row (fixer, handcheck/drilldown-at-row @ 1cb4e03, coordinator merge b7fb94a)
+- Ticket #31: a Top-writers row click opened the drill-down pinned below the whole leaderboard, far from the clicked row.
+- Fix 1cb4e03: the single DrillDownPanel is re-parented at runtime into the clicked row's template StackPanel (rows wrapped in one), directly below the row content and scrolled into view; returned home (collapsed) on Close / re-click.
+- Shape: WPF refuses ItemsPanel child edits (probe-confirmed), so re-parent into the row container, not between items; containers regenerate each tick so an open panel is re-placed after each tick's layout; a writer that drops off closes it; re-parenting disconnects first (a first attempt crashed on "already the logical child" - event-log confirmed, fixed).
+- Verified: scratch run, mid row (t31charlie), PrintWindow adjacency + UIA adjacency=True + tick survival + Close/re-click cycle (evidence %TEMP%\opencode\ticket31-scratch\); suite 673/673. Scratch killed at step end; only installed 26024 remains.
+- Pre-check OK, awaiting user hand-check. Notes: %TEMP%\opencode\ssd-watchdog-notes\ticket-31-drilldown-at-row.md.
+
