@@ -924,4 +924,114 @@ public class AdvancedViewDataTests
         Assert.False(data.SelfFootprint.HasToday);
         Assert.False(data.SelfFootprint.HasTotal);
     }
+
+    // ---------- budget-incident attribution detail (ticket #25) ----------
+
+    [Fact]
+    public void BudgetTimelineRowCarriesTheAttributionDetail()
+    {
+        // A budget episode whose process has attribution data: the row
+        // carries the top volumes + top files (the copy seam shapes them).
+        var episode = SmartFixtures.Episode(
+            IncidentKind.DailyBudgetExceeded, subject: "chrome", drive: null, topWriter: "chrome");
+        var attribution = new ProcessAttribution(
+            "chrome",
+            [new VolumeTotal("E:", 11_800_000_000), new VolumeTotal("C:", 2_400_000_000)],
+            [new FileTotal(@"C:\Users\tonyc\AppData\driver.log", 8_100_000_000)]);
+
+        var row = Assert.Single(AdvancedViewData.BuildTimeline([episode], _ => null, [attribution]));
+
+        Assert.Equal("Top volumes: E: 11.8 GB, C: 2.4 GB", row.VolumeDetail);
+        Assert.Equal(@"Top files: C:\Users\tonyc\AppData\driver.log 8.1 GB", row.FileDetail);
+    }
+
+    [Fact]
+    public void BudgetTimelineRowWithoutAttributionKeepsTodaysDetail()
+    {
+        // No data for the process (no list, empty list, or another process's
+        // list): the row keeps today's rendering - both detail strings null,
+        // the body unchanged. The no-data case falls back cleanly.
+        var episode = SmartFixtures.Episode(
+            IncidentKind.DailyBudgetExceeded, subject: "chrome", drive: null, topWriter: "chrome");
+
+        var rows = new[]
+        {
+            Assert.Single(AdvancedViewData.BuildTimeline([episode], _ => null)),
+            Assert.Single(AdvancedViewData.BuildTimeline([episode], _ => null, [])),
+            Assert.Single(AdvancedViewData.BuildTimeline(
+                [episode],
+                _ => null,
+                [new ProcessAttribution(
+                    "other",
+                    [new VolumeTotal("E:", 1_000_000_000)],
+                    [new FileTotal(@"E:\x.dat", 1_000_000_000)])])),
+        };
+
+        foreach (IncidentRowViewModel row in rows)
+        {
+            Assert.Null(row.VolumeDetail);
+            Assert.Null(row.FileDetail);
+            Assert.Equal("Rolling 24-hour total crossed the per-process budget.", row.Body);
+        }
+    }
+
+    [Fact]
+    public void OnlyBudgetEpisodesGetTheAttributionDetail()
+    {
+        // The detail is the daily-budget incident's (ticket #25's scope):
+        // sustained-idle and signature episodes are never enriched, even
+        // when the window carries data for their subject.
+        var sustained = SmartFixtures.Episode(
+            IncidentKind.SustainedIdleWrite, subject: "chrome", drive: null, topWriter: "chrome");
+        var budget = SmartFixtures.Episode(
+            IncidentKind.DailyBudgetExceeded, subject: "chrome", drive: null, topWriter: "chrome");
+        var attribution = new ProcessAttribution(
+            "chrome",
+            [new VolumeTotal("E:", 11_800_000_000)],
+            [new FileTotal(@"E:\pak.dat", 11_800_000_000)]);
+
+        var rows = AdvancedViewData.BuildTimeline([sustained, budget], _ => null, [attribution]);
+
+        Assert.Equal(2, rows.Count);
+        Assert.Null(rows[0].VolumeDetail);
+        Assert.Null(rows[0].FileDetail);
+        Assert.NotNull(rows[1].VolumeDetail);
+        Assert.NotNull(rows[1].FileDetail);
+    }
+
+    [Fact]
+    public void PartialAttributionShowsWhatExists()
+    {
+        // Partial data (e.g. deep scan enabled mid-window, or a path with no
+        // drive-letter root): the row shows what the window carries - never
+        // a fake completeness, never a crash; the missing line simply is not
+        // there.
+        var episode = SmartFixtures.Episode(
+            IncidentKind.DailyBudgetExceeded, subject: "chrome", drive: null, topWriter: "chrome");
+        var attribution = new ProcessAttribution("chrome", [new VolumeTotal("E:", 2_000_000_000)], []);
+
+        var row = Assert.Single(AdvancedViewData.BuildTimeline([episode], _ => null, [attribution]));
+
+        Assert.Equal("Top volumes: E: 2.0 GB", row.VolumeDetail);
+        Assert.Null(row.FileDetail);
+    }
+
+    [Fact]
+    public void AttributionLookupMatchesTheEpisodesSubjectCaseInsensitively()
+    {
+        // The join between the episode's subject (the PDH instance name) and
+        // the attribution window's key (the collector's process name):
+        // case-insensitive, like every other process-name join in the app.
+        var episode = SmartFixtures.Episode(
+            IncidentKind.DailyBudgetExceeded, subject: "Chrome", drive: null, topWriter: "Chrome");
+        var attribution = new ProcessAttribution(
+            "chrome",
+            [new VolumeTotal("E:", 11_800_000_000)],
+            [new FileTotal(@"E:\pak.dat", 11_800_000_000)]);
+
+        var row = Assert.Single(AdvancedViewData.BuildTimeline([episode], _ => null, [attribution]));
+
+        Assert.NotNull(row.VolumeDetail);
+        Assert.NotNull(row.FileDetail);
+    }
 }
