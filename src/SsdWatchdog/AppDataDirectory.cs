@@ -12,7 +12,11 @@ namespace SsdWatchdog;
 /// hardware-verification runs (and any future portable/testing setup) point
 /// the dev build's data at a scratch directory instead of the installed
 /// app's live store. The installed app never sets the variable; production
-/// behaviour is unchanged when it is absent or empty.
+/// behaviour is unchanged when it is absent or empty. KEPT deliberately
+/// (v2 code-review decision): it is the safety mechanism every
+/// hardware-verification round used - removing it risks future runs
+/// touching the installed store - and it is recorded as a documented
+/// dev/verification affordance in docs/release/v0.2.0.md.
 /// </summary>
 public static class AppDataDirectory
 {

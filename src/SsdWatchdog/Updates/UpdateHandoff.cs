@@ -1,4 +1,3 @@
-using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Net.Http;
@@ -29,8 +28,9 @@ public enum InstallerVerification
 
 /// <summary>
 /// The outcome of launching one handoff process - the winget upgrade handoff
-/// or the verified installer (ticket #28). The SmartEnableLauncher
-/// classification precedent, UAC-cancel branch included.
+/// or the verified installer (ticket #28). The shared launch classification
+/// (<see cref="LaunchClassifier"/>, code-review finding), UAC-cancel branch
+/// included, mapped onto this domain's outcome.
 /// </summary>
 public enum HandoffLaunchOutcome
 {
@@ -103,22 +103,20 @@ public static class UpdateHandoff
             : InstallerVerification.HashMismatch;
     }
 
-    /// <summary>Win32 ERROR_CANCELLED: the user clicked No/Cancel on the UAC
-    /// prompt. Nothing changed - the handoff is never retried automatically
-    /// (the SmartEnableLauncher constant).</summary>
-    private const int Win32ErrorCancelled = 1223;
-
     /// <summary>
     /// Pure: classifies one handoff launch attempt's outcome from its
-    /// exception (null = launched without error) - the SmartEnableLauncher
-    /// precedent, UAC-cancel branch included.
+    /// exception (null = launched without error) - the ONE shared
+    /// classification (<see cref="LaunchClassifier"/>, code-review finding:
+    /// the Win32 ERROR_CANCELLED const + switch lived 3x) mapped onto this
+    /// domain's outcome, UAC-cancel branch included.
     /// </summary>
-    public static HandoffLaunchOutcome ClassifyLaunchOutcome(Exception? error) => error switch
-    {
-        null => HandoffLaunchOutcome.Launched,
-        Win32Exception { NativeErrorCode: Win32ErrorCancelled } => HandoffLaunchOutcome.Cancelled,
-        _ => HandoffLaunchOutcome.Failed,
-    };
+    public static HandoffLaunchOutcome ClassifyLaunchOutcome(Exception? error) =>
+        LaunchClassifier.Classify(error) switch
+        {
+            LaunchClassifier.Outcome.Launched => HandoffLaunchOutcome.Launched,
+            LaunchClassifier.Outcome.Cancelled => HandoffLaunchOutcome.Cancelled,
+            _ => HandoffLaunchOutcome.Failed,
+        };
 
     // ---------- adapters (manual-verified only - no test ever downloads,
     // hashes a release, or launches an installer; the UAC precedent) ----------

@@ -330,52 +330,70 @@ public sealed class DetectionEngine
     }
 
     /// <summary>
-    /// The window's chunks grouped by drive: biggest volume first, ties by
-    /// drive ordinal. A null drive (a path with no drive-letter root) is one
-    /// group like any other - attribution degrades to unknown, never to a
-    /// wrong drive. The display key keeps the group's earliest chunk's
-    /// casing (first seen; the upstream derivation is canonical).
+    /// The ONE keyed grouping of the window's chunks (code-review finding:
+    /// GroupVolumes/GroupFiles were the same shape twice - group by key
+    /// OrdinalIgnoreCase, the display key keeps the group's EARLIEST chunk's
+    /// casing (first seen; later case variants merge into one figure), bytes
+    /// summed per group, biggest group first with ties by the display key's
+    /// ordinal). The key selector is the only difference between the two
+    /// projections - the drive (a null drive, a path with no drive-letter
+    /// root, is one group like any other: attribution degrades to unknown,
+    /// never to a wrong drive) or the file path (Windows case-insensitive
+    /// semantics) - so the grouping is shared and the ordering + projection
+    /// ride the selectors the caller passes; the shape stays identical for
+    /// both (the aggregator's convention - reproducible). Keys are the
+    /// drive/file-path strings (file paths are never null - the seam skips
+    /// blank paths - so the file projection's null-forgiving is the whole
+    /// story).
     /// </summary>
-    private static IReadOnlyList<VolumeTotal> GroupVolumes(
-        IReadOnlyList<(DateTimeOffset Time, string FilePath, string? Drive, long Bytes)> chunks)
+    private static IReadOnlyList<T> GroupWindowChunks<T>(
+        IReadOnlyList<(DateTimeOffset Time, string FilePath, string? Drive, long Bytes)> chunks,
+        Func<(DateTimeOffset Time, string FilePath, string? Drive, long Bytes), string?> keySelector,
+        Func<string?, long, T> create,
+        Func<T, long> bytesSelector,
+        Func<T, string?> displayKeySelector)
     {
         return chunks
-            .GroupBy(c => c.Drive, StringComparer.OrdinalIgnoreCase)
+            .GroupBy(keySelector, StringComparer.OrdinalIgnoreCase)
             .Select(group =>
             {
                 var earliest = group.Min(c => c.Time);
-                return new VolumeTotal(
-                    group.First(c => c.Time == earliest).Drive,
-                    group.Sum(c => c.Bytes));
+                return create(keySelector(group.First(c => c.Time == earliest)), group.Sum(c => c.Bytes));
             })
-            .OrderByDescending(v => v.WriteBytes)
-            .ThenBy(v => v.Drive, StringComparer.Ordinal)
+            .OrderByDescending(bytesSelector)
+            .ThenBy(displayKeySelector, StringComparer.Ordinal)
             .ToList();
     }
 
     /// <summary>
-    /// The window's chunks grouped by file path (case-insensitive, Windows
-    /// semantics): biggest file first, ties by path ordinal (the aggregator's
-    /// convention - the shape is reproducible). The display casing keeps the
-    /// group's earliest chunk's path (first seen; later case variants of the
-    /// same file merge into one figure).
+    /// The window's chunks grouped by drive: biggest volume first, ties by
+    /// drive ordinal - the shared keyed grouping (<see
+    /// cref="GroupWindowChunks"/>).
+    /// </summary>
+    private static IReadOnlyList<VolumeTotal> GroupVolumes(
+        IReadOnlyList<(DateTimeOffset Time, string FilePath, string? Drive, long Bytes)> chunks) =>
+        GroupWindowChunks(
+            chunks,
+            c => c.Drive,
+            (drive, bytes) => new VolumeTotal(drive, bytes),
+            v => v.WriteBytes,
+            v => v.Drive);
+
+    /// <summary>
+    /// The window's chunks grouped by file path: biggest file first, ties by
+    /// path ordinal - the shared keyed grouping (<see
+    /// cref="GroupWindowChunks"/>).
     /// </summary>
     private static IReadOnlyList<FileTotal> GroupFiles(
-        IReadOnlyList<(DateTimeOffset Time, string FilePath, string? Drive, long Bytes)> chunks)
-    {
-        return chunks
-            .GroupBy(c => c.FilePath, StringComparer.OrdinalIgnoreCase)
-            .Select(group =>
-            {
-                var earliest = group.Min(c => c.Time);
-                return new FileTotal(
-                    group.First(c => c.Time == earliest).FilePath,
-                    group.Sum(c => c.Bytes));
-            })
-            .OrderByDescending(f => f.WriteBytes)
-            .ThenBy(f => f.FilePath, StringComparer.Ordinal)
-            .ToList();
-    }
+        IReadOnlyList<(DateTimeOffset Time, string FilePath, string? Drive, long Bytes)> chunks) =>
+        GroupWindowChunks(
+            chunks,
+            c => c.FilePath,
+            // File paths are never null (the seam skips blank paths): the
+            // string? key type is the shared helper's shape, not the file's.
+            (path, bytes) => new FileTotal(path!, bytes),
+            f => f.WriteBytes,
+            f => f.FilePath);
 
     /// <summary>
     /// Seeds the rolling 24 h budget window at startup from persisted rollup

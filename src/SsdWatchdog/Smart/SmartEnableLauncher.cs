@@ -1,4 +1,3 @@
-using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 
@@ -62,10 +61,6 @@ public static class SmartEnableLauncher
     /// administrator" prompt.</summary>
     public const string ElevateVerb = "runas";
 
-    /// <summary>Win32 ERROR_CANCELLED: the user clicked No/Cancel on the UAC
-    /// prompt. Nothing changed - the notice stays as it is.</summary>
-    private const int Win32ErrorCancelled = 1223;
-
     /// <summary>
     /// Pure: the argument string of one enable action - "-s on &lt;device&gt;"
     /// plus the <c>-d</c> type hint when scan-open reported one. The ONE
@@ -78,16 +73,20 @@ public static class SmartEnableLauncher
 
     /// <summary>
     /// Pure: classifies one launch attempt's outcome from its exception
-    /// (null = launched without error). The cancel branch is the ticket's
-    /// explicit requirement: a cancelled UAC prompt changes nothing - no
-    /// re-read is scheduled, and the elevation is never retried automatically.
+    /// (null = launched without error) - the ONE shared classification
+    /// (<see cref="LaunchClassifier"/>, code-review finding: the const +
+    /// switch lived 3x), mapped onto this domain's outcome. The cancel
+    /// branch is the ticket's explicit requirement: a cancelled UAC prompt
+    /// changes nothing - no re-read is scheduled, and the elevation is never
+    /// retried automatically.
     /// </summary>
-    public static SmartEnableLaunchOutcome ClassifyOutcome(Exception? error) => error switch
-    {
-        null => SmartEnableLaunchOutcome.Launched,
-        Win32Exception { NativeErrorCode: Win32ErrorCancelled } => SmartEnableLaunchOutcome.Cancelled,
-        _ => SmartEnableLaunchOutcome.Failed,
-    };
+    public static SmartEnableLaunchOutcome ClassifyOutcome(Exception? error) =>
+        LaunchClassifier.Classify(error) switch
+        {
+            LaunchClassifier.Outcome.Launched => SmartEnableLaunchOutcome.Launched,
+            LaunchClassifier.Outcome.Cancelled => SmartEnableLaunchOutcome.Cancelled,
+            _ => SmartEnableLaunchOutcome.Failed,
+        };
 
     /// <summary>
     /// Pure: whether one launch outcome earns the post-enable re-read. Only

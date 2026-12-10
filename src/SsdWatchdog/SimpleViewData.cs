@@ -1,4 +1,5 @@
 using SsdWatchdog.Detection;
+using SsdWatchdog.Signatures;
 
 namespace SsdWatchdog;
 
@@ -27,11 +28,14 @@ public static class SimpleViewData
 {
     /// <summary>
     /// Projects the open daily-budget episodes (ticket #27). Each problem
-    /// looks its process's attribution up by the episode's subject (case-
-    /// insensitive - the app's process-name join convention, the #25
-    /// precedent): when the top volume - the projection's biggest-first
-    /// entry - names a known drive the row list carries, the problem nests
-    /// under that drive's row with the plain-language drive mention ("chrome
+    /// looks its process's attribution up by the episode's subject -
+    /// normalised first (the PDH instance form "chrome#23" carries a "#N"
+    /// suffix the attribution window's collector base names do not; the
+    /// #26 join fix's coping, the app's process-name join convention), then
+    /// case-insensitively (the #25 precedent): when the top volume - the
+    /// projection's biggest-first entry - names a known drive the row list
+    /// carries, the problem nests under that drive's row with the
+    /// plain-language drive mention ("chrome
     /// wrote 14.2 GB, mostly to E:", the figure being the process's
     /// attributed total). Otherwise it keeps today's copy and carries the
     /// one-line Deep scan discovery hint in the residual list. A known top
@@ -68,8 +72,15 @@ public static class SimpleViewData
                 continue;
             }
 
+            // The code-review fix's mirror of #26's join coping: the subject
+            // carries the PDH instance form ("chrome#23") while the
+            // attribution window's keys are the collector's base names
+            // ("chrome") - normalise the subject (instance suffix + .exe)
+            // before the case-insensitive compare, so a suffixed subject
+            // still joins its family's attribution.
+            string normalizedSubject = SignatureMatcher.NormalizeProcessName(episode.Subject);
             ProcessAttribution? processAttribution = attribution?.FirstOrDefault(a => string.Equals(
-                a.ProcessName, episode.Subject, StringComparison.OrdinalIgnoreCase));
+                a.ProcessName, normalizedSubject, StringComparison.OrdinalIgnoreCase));
 
             VolumeTotal? topVolume = processAttribution is { Volumes.Count: > 0 }
                 ? processAttribution.Volumes[0]
