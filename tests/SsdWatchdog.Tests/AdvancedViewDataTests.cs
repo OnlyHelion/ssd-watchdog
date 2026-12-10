@@ -1036,4 +1036,349 @@ public class AdvancedViewDataTests
         Assert.NotNull(row.VolumeDetail);
         Assert.NotNull(row.FileDetail);
     }
+
+    [Fact]
+    public void AttributionLookupCopesWithTheInstanceSuffix()
+    {
+        // Ticket #26's join fix (the limitation #25 handed over): the budget
+        // episode's subject carries the PDH instance form ("OpenCode#3") while
+        // the attribution window's keys are the collector's base names
+        // ("opencode"). The row's detail joins through the normalised name -
+        // the same coping the drill-down's join uses - so a suffixed writer's
+        // incident still carries its file detail.
+        var episode = SmartFixtures.Episode(
+            IncidentKind.DailyBudgetExceeded, subject: "OpenCode#3", drive: null, topWriter: "OpenCode#3");
+        var attribution = new ProcessAttribution(
+            "opencode",
+            [new VolumeTotal("C:", 2_000_000_000)],
+            [new FileTotal(@"C:\session\transcript.jsonl", 2_000_000_000)]);
+
+        var row = Assert.Single(AdvancedViewData.BuildTimeline([episode], _ => null, [attribution]));
+
+        Assert.Equal("Top volumes: C: 2.0 GB", row.VolumeDetail);
+        Assert.Equal(@"Top files: C:\session\transcript.jsonl 2.0 GB", row.FileDetail);
+    }
+
+    // ---------- Deep-scan control projection (ticket #26) ----------
+
+    [Fact]
+    public void OffControlOffersEnableWithTheDisclosure()
+    {
+        // The off state: the [Enable] button + what enabling does (the
+        // disclosure) - user stories 1 + 3.
+        DeepScanControlViewModel control = AdvancedViewData.BuildDeepScanControl(
+            new DeepScanControlState(IsEnabled: false, IsConnected: false, IsDegraded: false, IsBusy: false, Message: null));
+
+        Assert.True(control.ShowEnableButton);
+        Assert.False(control.ShowDisableButton);
+        Assert.Equal(AdvancedViewCopy.DeepScanOffDisclosure, control.StatusText);
+        Assert.Equal("Deep scan", control.HeadingText);
+    }
+
+    [Fact]
+    public void OnControlOffersDisableWithTheOnStatus()
+    {
+        // Enabled + connected: the [Disable] button + the working status
+        // (user story 7: turning it off really turns it off - the control
+        // is there to do it).
+        DeepScanControlViewModel control = AdvancedViewData.BuildDeepScanControl(
+            new DeepScanControlState(IsEnabled: true, IsConnected: true, IsDegraded: false, IsBusy: false, Message: null));
+
+        Assert.False(control.ShowEnableButton);
+        Assert.True(control.ShowDisableButton);
+        Assert.Equal(AdvancedViewCopy.DeepScanOnStatus, control.StatusText);
+    }
+
+    [Fact]
+    public void OnButDisconnectedSaysSoHonestly()
+    {
+        // Enabled but the attribution source is not connected right now (it
+        // outlives app restarts; the app reconnects): the honest state,
+        // never a fake "working".
+        DeepScanControlViewModel control = AdvancedViewData.BuildDeepScanControl(
+            new DeepScanControlState(IsEnabled: true, IsConnected: false, IsDegraded: false, IsBusy: false, Message: null));
+
+        Assert.Equal(AdvancedViewCopy.DeepScanOnNotRunningStatus, control.StatusText);
+    }
+
+    [Fact]
+    public void BusyHidesTheButtonAndShowsTheFlowMessage()
+    {
+        // A flow in flight (the click's line, the SmartEnable precedent):
+        // the button is gone and the line carries the flow's message
+        // (awaiting the prompt / turning off).
+        DeepScanControlViewModel control = AdvancedViewData.BuildDeepScanControl(
+            new DeepScanControlState(
+                IsEnabled: false, IsConnected: false, IsDegraded: false, IsBusy: true,
+                Message: AdvancedViewCopy.DeepScanAwaitingPromptStatus));
+
+        Assert.False(control.ShowEnableButton);
+        Assert.False(control.ShowDisableButton);
+        Assert.Equal(AdvancedViewCopy.DeepScanAwaitingPromptStatus, control.StatusText);
+    }
+
+    [Fact]
+    public void BusyWithoutAMessageFallsBackHonestly()
+    {
+        // Defensive: busy with no flow message (the flows always set one) -
+        // the line stays honest instead of showing the off disclosure.
+        DeepScanControlViewModel control = AdvancedViewData.BuildDeepScanControl(
+            new DeepScanControlState(IsEnabled: false, IsConnected: false, IsDegraded: false, IsBusy: true, Message: null));
+
+        Assert.Equal(AdvancedViewCopy.DeepScanBusyFallbackStatus, control.StatusText);
+    }
+
+    [Fact]
+    public void FlowMessageOverridesTheStateStatus()
+    {
+        // The flow's result message wins over the state status (the user
+        // just clicked; the outcome is what they need to see).
+        DeepScanControlViewModel control = AdvancedViewData.BuildDeepScanControl(
+            new DeepScanControlState(
+                IsEnabled: false, IsConnected: false, IsDegraded: false, IsBusy: false,
+                Message: AdvancedViewCopy.DeepScanCancelledStatus));
+
+        Assert.Equal(AdvancedViewCopy.DeepScanCancelledStatus, control.StatusText);
+    }
+
+    [Fact]
+    public void DegradedChipRidesOnlyWhileEnabled()
+    {
+        // The loss-signal-driven chip (user story 13): distinct from the
+        // standing note, and only meaningful while Deep scan is on (the
+        // signal only exists while attribution runs).
+        DeepScanControlViewModel degradedOn = AdvancedViewData.BuildDeepScanControl(
+            new DeepScanControlState(IsEnabled: true, IsConnected: true, IsDegraded: true, IsBusy: false, Message: null));
+        Assert.True(degradedOn.ShowDegradedChip);
+        Assert.Equal(AdvancedViewCopy.ChipAttributionDegraded, degradedOn.DegradedChipText);
+
+        DeepScanControlViewModel degradedOff = AdvancedViewData.BuildDeepScanControl(
+            new DeepScanControlState(IsEnabled: false, IsConnected: false, IsDegraded: true, IsBusy: false, Message: null));
+        Assert.False(degradedOff.ShowDegradedChip);
+    }
+
+    // ---------- writer drill-down projection (ticket #26) ----------
+
+    [Fact]
+    public void DrillDownJoinMatchesTheAttributionKey()
+    {
+        // The join between the leaderboard row (the PDH instance name) and
+        // the attribution window's key (the collector's process name): the
+        // row's own name matches directly.
+        var attribution = new ProcessAttribution("chrome", [], []);
+
+        Assert.Same(
+            attribution,
+            AdvancedViewData.FindAttributionForWriter([attribution], "chrome"));
+    }
+
+    [Fact]
+    public void DrillDownJoinCopesWithTheInstanceSuffix()
+    {
+        // The known join limitation (#25's handoff): the leaderboard's names
+        // carry PDH instance suffixes ("chrome#23") while the attribution
+        // keys are the collector's base names ("chrome"). The drill-down
+        // normalises the row name before the join - the family's figures.
+        // (Per-instance splitting needs the collector's pid mapping; out of
+        // scope - the coping is documented at the seam.)
+        var chrome = new ProcessAttribution("chrome", [], []);
+
+        Assert.Same(chrome, AdvancedViewData.FindAttributionForWriter([chrome], "chrome#23"));
+        Assert.Same(chrome, AdvancedViewData.FindAttributionForWriter([chrome], "chrome#1"));
+    }
+
+    [Fact]
+    public void DrillDownJoinStripsTheExeSuffixAndIgnoresCase()
+    {
+        var chrome = new ProcessAttribution("chrome", [], []);
+
+        Assert.Same(chrome, AdvancedViewData.FindAttributionForWriter([chrome], "chrome.exe"));
+        Assert.Same(chrome, AdvancedViewData.FindAttributionForWriter([chrome], "Chrome"));
+    }
+
+    [Fact]
+    public void DrillDownJoinMissesHonestly()
+    {
+        // No attribution for the writer (deep scan never ran, or the writer
+        // has no in-window data): null - the panel's honest empty state.
+        var chrome = new ProcessAttribution("chrome", [], []);
+
+        Assert.Null(AdvancedViewData.FindAttributionForWriter([chrome], "notepad"));
+        Assert.Null(AdvancedViewData.FindAttributionForWriter([], "chrome"));
+    }
+
+    [Fact]
+    public void SystemJoinsLikeAnyOtherWriter()
+    {
+        // User story 14: lazy-writer writes attributed to System join like
+        // any other writer's - the honest ordinary row, never special-cased.
+        var system = new ProcessAttribution("system", [], []);
+
+        Assert.Same(system, AdvancedViewData.FindAttributionForWriter([system], "System"));
+    }
+
+    [Fact]
+    public void DrillDownCarriesTheWholeListInLeaderboardUnits()
+    {
+        // User stories 9 + 10: which files AND volumes, in the same units
+        // as the leaderboard's file figures (GB above 1 GB, MB below), the
+        // WHOLE list (the timeline's top-3 cut is the timeline's).
+        var attribution = new ProcessAttribution(
+            "chrome",
+            [new VolumeTotal("E:", 11_800_000_000), new VolumeTotal("C:", 2_400_000_000)],
+            [
+                new FileTotal(@"C:\Users\tonyc\AppData\driver.log", 8_100_000_000),
+                new FileTotal(@"D:\games\pak.dat", 520_000_000),
+            ]);
+
+        WriterDrillDownViewModel drillDown = AdvancedViewData.BuildDrillDown("chrome#23", attribution, deepScanEnabled: true, degraded: false);
+
+        Assert.True(drillDown.HasData);
+        Assert.Equal("Where chrome#23's writes land", drillDown.Title);
+        Assert.Equal(AdvancedViewCopy.DrillDownWindowNote, drillDown.WindowNote);
+        Assert.Equal("E: 11.8 GB, C: 2.4 GB", drillDown.VolumesText);
+        Assert.Equal(2, drillDown.Files.Count);
+        Assert.Equal(@"C:\Users\tonyc\AppData\driver.log", drillDown.Files[0].FilePath);
+        Assert.Equal("8.1 GB", drillDown.Files[0].BytesText);
+        Assert.Equal("520.0 MB", drillDown.Files[1].BytesText);
+        Assert.Null(drillDown.FilesShownNote);
+    }
+
+    [Fact]
+    public void DrillDownCapsTheFileListAndSaysSo()
+    {
+        // The aggregator's per-process cap is ~200 files; the panel shows a
+        // top cut and STATES it - never a silent drop.
+        var files = Enumerable.Range(1, 200)
+            .Select(i => new FileTotal($@"C:\files\file{i:000}.dat", (200 - i + 1) * 1_000_000_000L))
+            .ToList();
+        var attribution = new ProcessAttribution("chrome", [new VolumeTotal("C:", 1)], files);
+
+        WriterDrillDownViewModel drillDown = AdvancedViewData.BuildDrillDown("chrome", attribution, deepScanEnabled: true, degraded: false);
+
+        Assert.Equal(AdvancedViewCopy.DrillDownMaxFiles, drillDown.Files.Count);
+        Assert.Equal(
+            AdvancedViewCopy.DrillDownFilesShownNote(AdvancedViewCopy.DrillDownMaxFiles, 200),
+            drillDown.FilesShownNote);
+        // Biggest first (the projection's ordering rides through).
+        Assert.Equal(@"C:\files\file001.dat", drillDown.Files[0].FilePath);
+    }
+
+    [Fact]
+    public void DrillDownRendersAnUnknownDriveHonestly()
+    {
+        var attribution = new ProcessAttribution(
+            "chrome",
+            [new VolumeTotal(null, 400_000_000)],
+            [new FileTotal(@"\\server\share\x.dat", 400_000_000)]);
+
+        WriterDrillDownViewModel drillDown = AdvancedViewData.BuildDrillDown("chrome", attribution, deepScanEnabled: true, degraded: false);
+
+        Assert.Equal("unknown 400.0 MB", drillDown.VolumesText);
+    }
+
+    [Fact]
+    public void DrillDownNoDataNotesTheWriter()
+    {
+        // No attribution (null, or the window carries nothing for the
+        // process): the honest empty state names the writer.
+        WriterDrillDownViewModel fromNull = AdvancedViewData.BuildDrillDown("chrome#23", null, deepScanEnabled: true, degraded: false);
+        WriterDrillDownViewModel fromEmpty = AdvancedViewData.BuildDrillDown(
+            "chrome#23", new ProcessAttribution("chrome", [], []), deepScanEnabled: true, degraded: false);
+
+        foreach (WriterDrillDownViewModel drillDown in new[] { fromNull, fromEmpty })
+        {
+            Assert.False(drillDown.HasData);
+            Assert.Equal("No file detail for chrome#23 in the last 24 hours.", drillDown.NoDataNote);
+            Assert.Null(drillDown.WindowNote);
+            Assert.Null(drillDown.VolumesText);
+            Assert.Empty(drillDown.Files);
+        }
+    }
+
+    [Fact]
+    public void DrillDownNoDataWhileOffCarriesTheEnableHint()
+    {
+        // The empty state's companion only while Deep scan is OFF: what the
+        // feature would show (the discovery the control offers). While it is
+        // ON, the empty state is simply the honest note (the writer's
+        // in-window writes are below the floor, or predate the collector).
+        WriterDrillDownViewModel off = AdvancedViewData.BuildDrillDown("chrome", null, deepScanEnabled: false, degraded: false);
+        Assert.Equal(AdvancedViewCopy.DrillDownEnableHint, off.EnableHint);
+
+        WriterDrillDownViewModel on = AdvancedViewData.BuildDrillDown("chrome", null, deepScanEnabled: true, degraded: false);
+        Assert.Null(on.EnableHint);
+    }
+
+    [Fact]
+    public void DrillDownBestEffortNoteSwitchesOnTheLossSignal()
+    {
+        // User stories 12 + 13 at the drill-down: the standing note rides
+        // the figures; the loss signal switches it to the degraded variant.
+        var attribution = new ProcessAttribution(
+            "chrome",
+            [new VolumeTotal("C:", 1_000_000_000)],
+            [new FileTotal(@"C:\x.dat", 1_000_000_000)]);
+
+        WriterDrillDownViewModel healthy = AdvancedViewData.BuildDrillDown("chrome", attribution, deepScanEnabled: true, degraded: false);
+        Assert.Equal(AdvancedViewCopy.BestEffortNote, healthy.BestEffortNote);
+        Assert.False(healthy.IsDegraded);
+
+        WriterDrillDownViewModel degraded = AdvancedViewData.BuildDrillDown("chrome", attribution, deepScanEnabled: true, degraded: true);
+        Assert.Equal(AdvancedViewCopy.BestEffortNoteDegraded, degraded.BestEffortNote);
+        Assert.True(degraded.IsDegraded);
+    }
+
+    // ---------- timeline best-effort note (ticket #26) ----------
+
+    [Fact]
+    public void EnrichedBudgetRowCarriesTheStandingNote()
+    {
+        // User story 12: wherever file figures show - the budget timeline
+        // row's attribution detail included - the standing best-effort note
+        // renders.
+        var episode = SmartFixtures.Episode(
+            IncidentKind.DailyBudgetExceeded, subject: "chrome", drive: null, topWriter: "chrome");
+        var attribution = new ProcessAttribution(
+            "chrome",
+            [new VolumeTotal("E:", 11_800_000_000)],
+            [new FileTotal(@"E:\pak.dat", 11_800_000_000)]);
+
+        var row = Assert.Single(AdvancedViewData.BuildTimeline([episode], _ => null, [attribution]));
+
+        Assert.NotNull(row.VolumeDetail);
+        Assert.Equal(AdvancedViewCopy.BestEffortNote, row.BestEffortNote);
+    }
+
+    [Fact]
+    public void PlainRowCarriesNoNote()
+    {
+        // No file figures (no attribution detail): no note - the row keeps
+        // today's rendering exactly.
+        var episode = SmartFixtures.Episode(
+            IncidentKind.DailyBudgetExceeded, subject: "chrome", drive: null, topWriter: "chrome");
+
+        var row = Assert.Single(AdvancedViewData.BuildTimeline([episode], _ => null));
+
+        Assert.Null(row.BestEffortNote);
+    }
+
+    [Fact]
+    public void EnrichedRowNoteSwitchesOnTheLossSignal()
+    {
+        // The degraded state is distinct at the row too: the loss signal
+        // switches the note's wording (the chip at the control is the
+        // at-a-glance marker).
+        var episode = SmartFixtures.Episode(
+            IncidentKind.DailyBudgetExceeded, subject: "chrome", drive: null, topWriter: "chrome");
+        var attribution = new ProcessAttribution(
+            "chrome",
+            [new VolumeTotal("E:", 11_800_000_000)],
+            [new FileTotal(@"E:\pak.dat", 11_800_000_000)]);
+
+        var row = Assert.Single(
+            AdvancedViewData.BuildTimeline([episode], _ => null, [attribution], degraded: true));
+
+        Assert.Equal(AdvancedViewCopy.BestEffortNoteDegraded, row.BestEffortNote);
+    }
 }

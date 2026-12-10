@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Media;
 using SsdWatchdog.Detection;
@@ -14,9 +15,11 @@ namespace SsdWatchdog;
 /// <see cref="UiSnapshot"/> (built on the monitor thread by the App), and
 /// the pure factory (<see cref="AdvancedViewData"/>) shapes it. The shell
 /// owns the unified header row (hand-check round 2): the dashboard carries no
-/// back bar of its own; the actions left inside are the timeline's dismiss and
-/// the switched-off cards' Enable button (ticket #12's refinement) - both
-/// raised as events, the App owns the engine and the one elevated path.
+/// back bar of its own; the actions left inside are the timeline's dismiss,
+/// the switched-off cards' Enable button (ticket #12's refinement), and the
+/// Deep-scan control + the leaderboard rows' drill-down (ticket #26) - all
+/// raised as events, the App owns the engine, the one elevated path, and the
+/// Deep-scan flows.
 /// </summary>
 public partial class AdvancedDashboard : UserControl
 {
@@ -29,6 +32,14 @@ public partial class AdvancedDashboard : UserControl
     /// The App owns the one elevated path: launch + post-enable re-read.
     /// </summary>
     public event Action<SmartEnableRequest>? SmartEnableRequested;
+
+    /// <summary>
+    /// Raised when the user clicks the Deep-scan control's [Enable] or
+    /// [Disable] button (ticket #26). The App owns the flows (the disclosed
+    /// enable - one admin prompt + the per-user sign-in task - and the stop
+    /// + task removal) and the state the control reads back.
+    /// </summary>
+    public event EventHandler? DeepScanToggleRequested;
 
     // The card containers stay put across ticks (hand-check round 2): the
     // hover-triggered name marquee lives inside them, and the dashboard is
@@ -43,11 +54,36 @@ public partial class AdvancedDashboard : UserControl
     private Func<string, bool> _smartEnableInProgress = _ => false;
 
     /// <summary>
+    /// The Deep-scan control's state resolver (ticket #26): the App reads it
+    /// from the controller at projection time (the resolver pattern - the
+    /// SmartEnableInProgress precedent). Default: plainly off (the headless
+    /// hosts never wire it).
+    /// </summary>
+    private Func<DeepScanControlState> _deepScanState =
+        () => new DeepScanControlState(IsEnabled: false, IsConnected: false, IsDegraded: false, IsBusy: false, Message: null);
+
+    /// <summary>
     /// The last snapshot's attribution projection (ticket #25): the timeline
     /// rows' budget detail reads it; the dismissal refresh (which does not
     /// carry a fresh snapshot) reuses it - at most one monitor tick stale.
+    /// The drill-down (ticket #26) reads the same projection for its join.
     /// </summary>
     private IReadOnlyList<ProcessAttribution> _lastAttribution = [];
+
+    /// <summary>
+    /// The loss signal's state at the last projection (ticket #26): the
+    /// timeline rows' standing note and the drill-down's note wording read
+    /// it; the dismissal refresh reuses it like the attribution projection.
+    /// </summary>
+    private bool _lastDeepScanDegraded;
+
+    /// <summary>
+    /// The writer whose drill-down is open (ticket #26): the leaderboard
+    /// row's own name (the PDH instance form). Null = nothing selected; the
+    /// panel hides. The join to the attribution projection happens at
+    /// build time (AdvancedViewData.FindAttributionForWriter).
+    /// </summary>
+    private string? _selectedWriter;
 
     public AdvancedDashboard()
     {
@@ -72,6 +108,14 @@ public partial class AdvancedDashboard : UserControl
     /// </summary>
     public void SetSmartEnableInProgressResolver(Func<string, bool>? resolver) =>
         _smartEnableInProgress = resolver ?? (_ => false);
+
+    /// <summary>
+    /// Sets the Deep-scan control's state resolver (ticket #26): the App
+    /// reads the controller's state (enabled/connected/degraded + the last
+    /// flow's message + busy) through it, per projection. Null = plainly off.
+    /// </summary>
+    public void SetDeepScanStateProvider(Func<DeepScanControlState>? provider) =>
+        _deepScanState = provider ?? (() => new DeepScanControlState(false, false, false, false, null));
 
     /// <summary>Projects one snapshot onto the whole dashboard.</summary>
     public void Update(UiSnapshot snapshot)
@@ -118,7 +162,20 @@ public partial class AdvancedDashboard : UserControl
         // Incident timeline (newest first). The attribution projection
         // (ticket #25) rides the snapshot: the budget rows' detail reads it.
         _lastAttribution = snapshot.Attribution;
+
+        // Deep-scan control + drill-down (ticket #26): the controller's state
+        // is read at projection time (the resolver pattern), the degraded
+        // flag rides the timeline's standing note, and an open drill-down
+        // rebuilds from the fresh projection.
+        DeepScanControlState deepScan = _deepScanState();
+        _lastDeepScanDegraded = deepScan.IsDegraded;
+        ApplyDeepScanControl(AdvancedViewData.BuildDeepScanControl(deepScan));
+
         UpdateTimeline(snapshot.Timeline);
+        if (_selectedWriter is not null)
+        {
+            UpdateDrillDownPanel();
+        }
 
         // Exposure scan table.
         ExposuresList.ItemsSource = data.Exposures;
@@ -140,12 +197,13 @@ public partial class AdvancedDashboard : UserControl
     /// Refreshes the timeline rows from fresh episodes - used for the
     /// immediate refresh after a dismissal (the store's mark is synchronous;
     /// the next tick's snapshot would show it anyway). The attribution
-    /// projection (ticket #25) is the last snapshot's: the dismissal refresh
-    /// does not carry one, and one monitor tick of staleness is invisible.
+    /// projection (ticket #25) and the degraded flag (ticket #26) are the
+    /// last projection's: the dismissal refresh does not carry them, and one
+    /// monitor tick of staleness is invisible.
     /// </summary>
     public void UpdateTimeline(IReadOnlyList<IncidentEpisode> timeline)
     {
-        var rows = AdvancedViewData.BuildTimeline(timeline, _softwareNoteFor, _lastAttribution);
+        var rows = AdvancedViewData.BuildTimeline(timeline, _softwareNoteFor, _lastAttribution, _lastDeepScanDegraded);
         IncidentsList.ItemsSource = rows;
         NoIncidentsNote.Visibility = rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
@@ -219,5 +277,105 @@ public partial class AdvancedDashboard : UserControl
         {
             SmartEnableRequested?.Invoke(request);
         }
+    }
+
+    // ---------- Deep-scan control + writer drill-down (ticket #26) ----------
+
+    /// <summary>
+    /// Projects the Deep-scan control's view model onto its named elements:
+    /// the status line, which button shows (Enable while off, Disable while
+    /// on, neither while a flow is in flight), and the degraded chip (the
+    /// loss signal's distinct state).
+    /// </summary>
+    private void ApplyDeepScanControl(DeepScanControlViewModel control)
+    {
+        DeepScanStatusText.Text = control.StatusText;
+
+        DeepScanEnableButton.Content = control.EnableButtonLabel;
+        AutomationProperties.SetName(DeepScanEnableButton, control.EnableButtonUiaName);
+        DeepScanEnableButton.Visibility = control.ShowEnableButton ? Visibility.Visible : Visibility.Collapsed;
+
+        DeepScanDisableButton.Content = control.DisableButtonLabel;
+        AutomationProperties.SetName(DeepScanDisableButton, control.DisableButtonUiaName);
+        DeepScanDisableButton.Visibility = control.ShowDisableButton ? Visibility.Visible : Visibility.Collapsed;
+
+        DeepScanDegradedChip.Visibility = control.ShowDegradedChip ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void DeepScanEnableButton_Click(object sender, RoutedEventArgs e) =>
+        DeepScanToggleRequested?.Invoke(this, EventArgs.Empty);
+
+    private void DeepScanDisableButton_Click(object sender, RoutedEventArgs e) =>
+        DeepScanToggleRequested?.Invoke(this, EventArgs.Empty);
+
+    /// <summary>
+    /// A leaderboard row's click (ticket #26): opens that writer's drill-down
+    /// - re-clicking the selected writer closes it (toggle). The selection is
+    /// the row's own name (the PDH instance form); the join to the
+    /// attribution projection happens at build time.
+    /// </summary>
+    private void WriterRow_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: WriterRowViewModel row })
+        {
+            _selectedWriter = string.Equals(_selectedWriter, row.Name, StringComparison.OrdinalIgnoreCase)
+                ? null
+                : row.Name;
+            UpdateDrillDownPanel();
+        }
+    }
+
+    private void DrillDownClose_Click(object sender, RoutedEventArgs e)
+    {
+        _selectedWriter = null;
+        UpdateDrillDownPanel();
+    }
+
+    /// <summary>
+    /// Rebuilds the drill-down panel from the last attribution projection +
+    /// the Deep-scan state (the click's data is at most one monitor tick
+    /// stale - the same honesty as the timeline's detail). Hides the panel
+    /// when no writer is selected.
+    /// </summary>
+    private void UpdateDrillDownPanel()
+    {
+        if (_selectedWriter is not { } writer)
+        {
+            DrillDownPanel.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        ProcessAttribution? attribution = AdvancedViewData.FindAttributionForWriter(_lastAttribution, writer);
+        DeepScanControlState deepScan = _deepScanState();
+        WriterDrillDownViewModel data = AdvancedViewData.BuildDrillDown(
+            writer, attribution, deepScan.IsEnabled, deepScan.IsDegraded);
+
+        DrillDownTitleText.Text = data.Title;
+        AutomationProperties.SetName(DrillDownPanel, data.Title);
+
+        SetOptionalText(DrillDownWindowNoteText, data.WindowNote);
+        SetOptionalText(DrillDownVolumesHeadingText, data.VolumesHeading);
+        SetOptionalText(DrillDownVolumesTextBlock, data.VolumesText);
+        SetOptionalText(DrillDownFilesHeadingText, data.FilesHeading);
+        SetOptionalText(DrillDownFilesShownNoteText, data.FilesShownNote);
+        SetOptionalText(DrillDownNoDataNoteText, data.NoDataNote);
+        SetOptionalText(DrillDownEnableHintText, data.EnableHint);
+        SetOptionalText(DrillDownBestEffortNoteText, data.BestEffortNote);
+
+        DrillDownFilesList.ItemsSource = data.Files;
+
+        DrillDownCloseButton.Content = data.CloseButtonLabel;
+        AutomationProperties.SetName(DrillDownCloseButton, data.CloseButtonUiaName);
+
+        DrillDownPanel.Visibility = Visibility.Visible;
+    }
+
+    /// <summary>An optional figure's line: the text when present, collapsed
+    /// when null (the panel's honest hiding - the same rule as the timeline's
+    /// detail lines).</summary>
+    private static void SetOptionalText(TextBlock target, string? text)
+    {
+        target.Text = text ?? string.Empty;
+        target.Visibility = string.IsNullOrEmpty(text) ? Visibility.Collapsed : Visibility.Visible;
     }
 }
