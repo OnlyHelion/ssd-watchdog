@@ -7,8 +7,12 @@ namespace SsdWatchdog.Tests.Smart;
 /// cycle, and when a device's snapshot comes back unreadable, ONE in-cycle
 /// retry a few seconds later - still inside the same hourly cycle, never a
 /// second cadence - then re-map and publish the better of the two attempts.
-/// A failed cycle stays skipped-never-fatal, and a drive-level "SMART
-/// switched off" (ticket #12) is never pointlessly retried. Ticket #12's
+/// A failed cycle stays skipped-never-fatal. Ticket #33: a drive-level
+/// "switched off" report (ticket #12) earns the same in-cycle retry as a
+/// CONFIRMING re-read - smartmontools decides "enabled" through one SMART
+/// RETURN STATUS probe whose failure reads exactly like a disabled drive, so
+/// two agreeing reads are what confirms the state (a genuinely switched-off
+/// drive agrees and keeps its notice). Ticket #12's
 /// refinement adds the separate post-enable tests: ONE targeted device
 /// re-read after the user's Enable click, merged into the last published
 /// fleet - never an hourly retry, never an elevation. Tested at the
@@ -227,11 +231,15 @@ public class SmartSamplingLoopTests
     }
 
     [Fact]
-    public async Task SmartSwitchedOffDriveIsNotPointlesslyRetried()
+    public async Task SwitchedOffDeviceEarnsOneConfirmingReReadAndTheNoticeStandsWhenItAgrees()
     {
-        // Ticket #12 meets ticket #11: a device whose report says SMART is
-        // switched off at the drive level is unreadable BY DESIGN - the state
-        // is stable, so the cycle must not burn a retry on it every hour.
+        // Ticket #33: smartmontools' enabled=false is not yet confirmation -
+        // on non-elevated Windows the verdict rides on ONE SMART RETURN
+        // STATUS probe, and any failure of that command reads exactly like a
+        // disabled drive. The cycle's in-cycle retry now CONFIRMS the
+        // switched-off report: a genuinely switched-off drive agrees on the
+        // re-read, the published fleet keeps the state, and the notice +
+        // Enable button stay (ticket #12's feature, ~5 s later).
         var reader = new FakeSmartReader();
         reader.Script(
             [Snap("/dev/sda", "Drive A"),
@@ -241,11 +249,40 @@ public class SmartSamplingLoopTests
 
         await RunOneCycleAsync(reader, map, published, retryDelay: TimeSpan.Zero);
 
-        Assert.Equal(1, reader.ReadCount); // no retry: the state will not heal
+        Assert.Equal(2, reader.ReadCount); // one attempt + the confirming re-read
         var observations = Assert.Single(published);
-        Assert.False(observations.Single(o => o.Snapshot.DeviceName == "/dev/sdb").Snapshot.IsReadable);
-        Assert.Equal(SmartSupportState.Disabled,
-            observations.Single(o => o.Snapshot.DeviceName == "/dev/sdb").Snapshot.SmartSupport);
+        var sdb = observations.Single(o => o.Snapshot.DeviceName == "/dev/sdb");
+        Assert.False(sdb.Snapshot.IsReadable);
+        Assert.Equal(SmartSupportState.Disabled, sdb.Snapshot.SmartSupport);
+    }
+
+    [Fact]
+    public async Task SwitchedOffReportThatTheReReadCorrectsPublishesTheRealData()
+    {
+        // Ticket #33's false notice, pinned: one cycle read said switched-off
+        // while the drive was in fact enabled (smartmontools' enabled=false
+        // can come from a failed SMART RETURN STATUS probe - the user's
+        // manual smartctl said Enabled while the demo showed the notice).
+        // The confirming re-read reads the drive fine - the better-attempt
+        // merge publishes the real data, so the false notice never reaches
+        // the views (the cycle publishes once, corrected).
+        var reader = new FakeSmartReader();
+        reader.Script(
+            [Snap("/dev/sda", "Drive A"),
+             Snap("/dev/sdb", "Drive B", readable: false, support: SmartSupportState.Disabled)],
+            [Snap("/dev/sda", "Drive A"),
+             Snap("/dev/sdb", "Drive B", support: SmartSupportState.Enabled)]);
+        var map = new FakeDriveMap().WithLetter("/dev/sda", "C:").WithLetter("/dev/sdb", "E:");
+        var published = new List<IReadOnlyList<SmartWearObservation>>();
+
+        await RunOneCycleAsync(reader, map, published, retryDelay: TimeSpan.Zero);
+
+        Assert.Equal(2, reader.ReadCount);
+        var observations = Assert.Single(published); // published once, with the corrected fleet
+        var sdb = observations.Single(o => o.Snapshot.DeviceName == "/dev/sdb");
+        Assert.True(sdb.Snapshot.IsReadable);
+        Assert.Equal(SmartSupportState.Enabled, sdb.Snapshot.SmartSupport);
+        Assert.Equal("E:", sdb.Drive);
     }
 
     [Fact]
@@ -341,7 +378,7 @@ public class SmartSamplingLoopTests
         // flow waits on - the device reads now (the spinner's settle rides
         // the publish this call made).
         Assert.Equal(SmartPostEnableRefreshOutcome.Readable, outcome);
-        Assert.Equal(1, reader.ReadCount); // the cycle's fleet read: untouched by this path
+        Assert.Equal(2, reader.ReadCount); // the cycle's fleet reads (attempt + ticket #33's confirming re-read for the disabled device): untouched by this path
         Assert.Equal(1, reader.TargetedReadCount);
         Assert.Equal(("/dev/sdb", "sat"), reader.TargetedReads.Single());
 
@@ -521,8 +558,9 @@ public class SmartSamplingLoopTests
     public async Task ThePostEnableRefreshNeverBecomesAnHourlyRetry()
     {
         // Ticket #11 stays untouched: the hourly cycle's retry trigger is the
-        // cycle's OWN snapshots - a switched-off device is never pointlessly
-        // retried there. The post-enable path is a separate, explicit
+        // cycle's OWN snapshots (ticket #33 added the switched-off report to
+        // that set as a confirming re-read - the cycle's business, not the
+        // Enable flow's). The post-enable path is a separate, explicit
         // mechanism: one targeted DEVICE read per click, never a fleet
         // cadence, and nothing in it elevates (the launcher owns that).
         var reader = new FakeSmartReader();
@@ -535,11 +573,11 @@ public class SmartSamplingLoopTests
         var loop = NewLoop(reader, map, published);
 
         await loop.SampleAndPublishAsync(CancellationToken.None);
-        Assert.Equal(1, reader.ReadCount); // the hourly cycle did NOT retry the disabled device
+        Assert.Equal(2, reader.ReadCount); // the cycle's own confirming re-read, nothing more
 
         await loop.PostEnableRefreshAsync("/dev/sdb", null, CancellationToken.None);
 
-        Assert.Equal(1, reader.ReadCount); // the refresh reads the DEVICE, not the fleet
+        Assert.Equal(2, reader.ReadCount); // the refresh reads the DEVICE, not the fleet
         Assert.Equal(1, reader.TargetedReadCount);
         Assert.Equal(2, published.Count);
     }

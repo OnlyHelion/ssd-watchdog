@@ -27,10 +27,14 @@ public enum SmartSupportState
 
     /// <summary>SMART is supported but switched off at the drive level. The state
     /// is stable - it does not heal on its own; an elevated 'smartctl -s on' or the
-    /// drive vendor's tool turns it back on. Ticket #12's refinement: the notice
-    /// pairs with an [Enable] button that runs the bundled smartctl elevated on
-    /// the user's explicit click - the ONLY path in the app that elevates or runs
-    /// -s (never on startup, never automatically, never a retry of a cancel).</summary>
+    /// drive vendor's tool turns it back on. Ticket #33: the report's enabled=false
+    /// is smartmontools' verdict through ONE SMART RETURN STATUS probe whose
+    /// failure reads exactly like a disabled drive, so the sampling loop
+    /// confirms the state with a second agreeing read before the notice shows.
+    /// Ticket #12's refinement: the notice pairs with an [Enable] button that runs
+    /// the bundled smartctl elevated on the user's explicit click - the ONLY path
+    /// in the app that elevates or runs -s (never on startup, never
+    /// automatically, never a retry of a cancel).</summary>
     Disabled,
 
     /// <summary>The drive/controller reports no SMART support at all
