@@ -85,7 +85,7 @@ public sealed class AdvancedViewData
     /// </summary>
     public static AdvancedViewData Build(UiSnapshot snapshot, Func<string?, string?> softwareNoteFor) => new()
     {
-        LiveWriters = BuildLiveWriters(snapshot.Live),
+        LiveWriters = BuildLiveWriters(snapshot),
         LiveTotalText = BuildLiveTotalText(snapshot.Live),
         DriveCards = BuildDriveCards(snapshot),
         NamedDevices = BuildNamedDevices(snapshot),
@@ -125,8 +125,11 @@ public sealed class AdvancedViewData
 
     // ---------- live strip ("Writing now") ----------
 
-    private static IReadOnlyList<LiveWriterViewModel> BuildLiveWriters(LiveWritesSnapshot live) =>
-        live.Processes
+    private static IReadOnlyList<LiveWriterViewModel> BuildLiveWriters(UiSnapshot snapshot)
+    {
+        var idleWriters = IdleWriterSet(snapshot);
+
+        return snapshot.Live.Processes
             .Where(p => p.BytesPerSecond > 0)
             .OrderByDescending(p => p.BytesPerSecond)
             .ThenBy(p => p.ProcessName, StringComparer.OrdinalIgnoreCase)
@@ -135,9 +138,22 @@ public sealed class AdvancedViewData
             {
                 Name = p.ProcessName,
                 MbPerSecText = AdvancedViewCopy.FormatMbPerSecondValue(p.BytesPerSecond),
-                IsWritingWhileIdle = live.IsIdle,
+                IsWritingWhileIdle = idleWriters.Contains(p.ProcessName),
             })
             .ToList();
+    }
+
+    /// <summary>
+    /// The engine's idle-writer truth for this tick (ticket #3 hand-check fix):
+    /// raw instance names the engine presents as idle writers (at or above the
+    /// configured idle-rate threshold while idle, or named by an open
+    /// idle-write episode). The amber "writing while idle" presentation -
+    /// leaderboard chip, amber bar, live strip - rides on this set ONLY:
+    /// deriving it from "any write during idle" painted every background
+    /// writer in hand-check round 1, 0.0 MB/s rows included.
+    /// </summary>
+    private static HashSet<string> IdleWriterSet(UiSnapshot snapshot) =>
+        new(snapshot.Result.IdleWritersNow, StringComparer.OrdinalIgnoreCase);
 
     private static string BuildLiveTotalText(LiveWritesSnapshot live)
     {
@@ -384,11 +400,14 @@ public sealed class AdvancedViewData
         // too (the engine accumulates per observed instance), so the raw key
         // is the only one that pairs a row with its own live rate. Signature /
         // anomaly / allowlist matching below still normalises, as it must.
+        // The idle-writer set is raw names for the same reason.
         var liveRates = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
         foreach (var p in snapshot.Live.Processes)
         {
             liveRates[p.ProcessName] = p.BytesPerSecond;
         }
+
+        var idleWriters = IdleWriterSet(snapshot);
 
         return totals
             .Select(t =>
@@ -396,7 +415,7 @@ public sealed class AdvancedViewData
                 string normalized = Normalize(t.ProcessName);
                 double gbPerDay = t.WriteBytes / GbBytes;
                 double mbPerSec = liveRates.GetValueOrDefault(t.ProcessName);
-                bool writingWhileIdle = snapshot.Live.IsIdle && mbPerSec > 0;
+                bool writingWhileIdle = idleWriters.Contains(t.ProcessName);
 
                 SignatureMatch? match = matchesByProcess.GetValueOrDefault(normalized);
 
@@ -500,7 +519,13 @@ public sealed class LiveWriterViewModel
     /// <summary>The strip's display text: "chrome 4.1 MB/s".</summary>
     public string RateText => $"{Name} {MbPerSecText} MB/s";
 
-    /// <summary>True when the PC is idle and this process is writing anyway (amber).</summary>
+    /// <summary>
+    /// True when the engine presents this writer as an idle writer this tick
+    /// (amber): at or above the configured idle-rate threshold while the PC is
+    /// idle, or named by an open idle-write episode - see
+    /// <see cref="Detection.DetectionResult.IdleWritersNow"/>. Never "any
+    /// write during idle".
+    /// </summary>
     public required bool IsWritingWhileIdle { get; init; }
 
     public override string ToString() =>
@@ -635,7 +660,11 @@ public sealed class WriterRowViewModel
     /// <summary>Chip style key: Sig/Anomaly/Self/Allow.</summary>
     public required string ChipKey { get; init; }
 
-    /// <summary>Writing while the PC is idle right now (amber bar + badge).</summary>
+    /// <summary>
+    /// Writing while the PC is idle right now, per the engine's truth (amber
+    /// bar + badge): the engine presents this writer as an idle writer - see
+    /// <see cref="Detection.DetectionResult.IdleWritersNow"/>.
+    /// </summary>
     public required bool IsWritingWhileIdle { get; init; }
 
     public required string GbPerDayText { get; init; }

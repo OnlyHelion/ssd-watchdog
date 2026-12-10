@@ -18,9 +18,16 @@ public class AdvancedViewDataTests
     private static UiSnapshot Snapshot(
         LiveWritesSnapshot live,
         IReadOnlyList<ProcessWriteTotal> totals,
-        IReadOnlyList<DeviceWearReport>? deviceWearReports = null) =>
+        IReadOnlyList<DeviceWearReport>? deviceWearReports = null,
+        IReadOnlyList<string>? idleWritersNow = null) =>
         new(
-            new DetectionResult(DateTimeOffset.UtcNow, [], [], []),
+            new DetectionResult(DateTimeOffset.UtcNow, [], [], [])
+            {
+                // The engine's idle-writer truth (ticket #3 hand-check fix):
+                // the amber presentation rides on this set, never on "any
+                // write during idle".
+                IdleWritersNow = idleWritersNow ?? [],
+            },
             true,
             null,
             live,
@@ -74,22 +81,66 @@ public class AdvancedViewDataTests
     }
 
     [Fact]
-    public void WriterRowCarriesIdleHighlightFromTheCompositeSignal()
+    public void SubThresholdIdleWriterRowIsNotPaintedAsIdleWriter()
     {
-        // "Writing while idle" is amber: the row's flag rides the snapshot's
-        // composite idle signal plus a non-zero rate for that instance.
+        // Hand-check round 1: the amber chip rode on "any write while the PC
+        // is idle", so every background writer - 0.1-0.3 MB/s rows and rows
+        // whose rate rounds to 0.0 included - went amber. The presentation
+        // now follows the engine's IdleWritersNow set: a writer below the
+        // configured idle-rate threshold is NOT an idle writer, idle or no.
         var live = new LiveWritesSnapshot(
-            [new ProcessWriteRate("chrome", 9_000_000)],
+            [new ProcessWriteRate("msedge#3", 300_000)],
             true,
             DateTimeOffset.UtcNow);
 
         var data = AdvancedViewData.Build(
-            Snapshot(live, [new ProcessWriteTotal("chrome", 2_500_000)]),
+            Snapshot(live, [new ProcessWriteTotal("msedge#3", 2_500_000)], idleWritersNow: []),
+            _ => null);
+
+        var row = Assert.Single(data.Writers);
+        Assert.False(row.IsWritingWhileIdle);
+        Assert.False(row.BarIsIdle);
+    }
+
+    [Fact]
+    public void RowInTheEngineIdleWriterSetIsPaintedEvenWhenItsLiveRateIsZero()
+    {
+        // Engine truth outlives the writing: an open idle-write episode names
+        // this writer (the engine puts it in the set), so the amber rides on
+        // the set even when this tick's rate is 0.
+        var live = new LiveWritesSnapshot(
+            [new ProcessWriteRate("chrome", 0)],
+            true,
+            DateTimeOffset.UtcNow);
+
+        var data = AdvancedViewData.Build(
+            Snapshot(live, [new ProcessWriteTotal("chrome", 2_500_000)], idleWritersNow: ["chrome"]),
             _ => null);
 
         var row = Assert.Single(data.Writers);
         Assert.True(row.IsWritingWhileIdle);
         Assert.True(row.BarIsIdle);
+    }
+
+    [Fact]
+    public void LiveStripIdleFlagFollowsTheEngineIdleWriterSet()
+    {
+        // The "Writing now" strip paints with the same contract as the
+        // leaderboard: the engine's set, never the bare composite signal.
+        var live = new LiveWritesSnapshot(
+            [new ProcessWriteRate("chrome", 9_000_000)],
+            true,
+            DateTimeOffset.UtcNow);
+
+        var unpainted = AdvancedViewData.Build(
+            Snapshot(live, [new ProcessWriteTotal("chrome", 2_500_000)], idleWritersNow: []),
+            _ => null);
+        Assert.False(Assert.Single(unpainted.LiveWriters).IsWritingWhileIdle);
+
+        var painted = AdvancedViewData.Build(
+            Snapshot(live, [new ProcessWriteTotal("chrome", 2_500_000)], idleWritersNow: ["chrome"]),
+            _ => null);
+        Assert.True(Assert.Single(painted.LiveWriters).IsWritingWhileIdle);
     }
 
     // ---------- named devices (code-review finding 7) ----------
