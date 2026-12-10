@@ -243,12 +243,12 @@ public static class SimpleViewCopy
 
     /// <summary>
     /// The attribution figure's wording, matching the Advanced timeline's
-    /// figures for the same data (GB above 1 GB, MB below, one decimal,
-    /// invariant - the honest units the footprint figures use).
+    /// figures for the same data - ONE shared formatter for both surfaces
+    /// (the SignatureNote precedent, code-review finding: the copies were
+    /// character-identical; <see cref="AttributionFigures"/> owns the wording
+    /// so the two views can never drift).
     /// </summary>
-    private static string FormatAttributionBytes(long bytes) => bytes >= 1_000_000_000
-        ? $"{(bytes / 1_000_000_000.0).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)} GB"
-        : $"{(bytes / 1_000_000.0).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)} MB";
+    private static string FormatAttributionBytes(long bytes) => AttributionFigures.Format(bytes);
 
     // ---------- ticket #6: Self-footprint footer ----------
 

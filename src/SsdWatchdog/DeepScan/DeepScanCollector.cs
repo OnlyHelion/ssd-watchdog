@@ -32,14 +32,17 @@ namespace SsdWatchdog.DeepScan;
 /// (TraceEvent default options - crash recovery); the collector outlives app
 /// restarts within the session (the app reconnects within a grace window; a
 /// bounded buffer bridges the gap so attribution continuity is real) and exits
-/// when the app is gone (grace expiry - no orphaned elevated process); a
-/// Disable-directed shutdown removes the logon task (the elevated path - probe
-/// P1: a non-elevated app is denied schtasks registration).
+/// when the app is gone - a grace expiry after a client, or the bounded
+/// first-client wait when the app never launched that session (no orphaned
+/// elevated process; the logon task stays either way - it resumes at the next
+/// sign-in); a Disable-directed shutdown removes the logon task (the elevated
+/// path - probe P1: a non-elevated app is denied schtasks registration).
 /// </summary>
 public sealed class DeepScanCollector
 {
-    // Lifecycle + buffer constants (the design's locked numbers).
-    private static readonly TimeSpan GracePeriod = TimeSpan.FromSeconds(120);
+    // Lifecycle + buffer constants (the design's locked numbers). The client
+    // wait windows live on DeepScanAcceptLoop (the code-review fix's pure
+    // seam): the grace window + the first-client bound.
     private static readonly TimeSpan BufferMaxAge = TimeSpan.FromSeconds(60);
     private const int BufferMaxCount = 50_000;
     private static readonly TimeSpan PumpTick = TimeSpan.FromMilliseconds(250);
@@ -101,10 +104,11 @@ public sealed class DeepScanCollector
     }
 
     /// <summary>
-    /// Runs the collector until it exits (shutdown, app-gone grace expiry, or a
-    /// fatal start failure). Blocks the calling thread's task; the App's
-    /// collector-mode branch runs this off the UI thread and shuts the app down
-    /// when it returns. Never throws (a fatal start degrades to a clean exit).
+    /// Runs the collector until it exits (shutdown, app-gone grace expiry,
+    /// the first-client window expiring, or a fatal start failure). Blocks the
+    /// calling thread's task; the App's collector-mode branch runs this off the
+    /// UI thread and shuts the app down when it returns. Never throws (a fatal
+    /// start degrades to a clean exit).
     /// </summary>
     public async Task RunAsync()
     {
@@ -418,7 +422,7 @@ public sealed class DeepScanCollector
         _ => Convert.ToUInt64(value, System.Globalization.CultureInfo.InvariantCulture),
     };
 
-    // ---------- accept loop (client lifecycle + grace) ----------
+    // ---------- accept loop (client lifecycle + the wait windows) ----------
 
     private async Task AcceptLoopAsync()
     {
@@ -428,14 +432,10 @@ public sealed class DeepScanCollector
         while (!_shutdownCts.IsCancellationRequested)
         {
             using var waitCts = CancellationTokenSource.CreateLinkedTokenSource(_shutdownCts.Token);
-            if (hadClient)
-            {
-                // A client was connected then lost: wait the grace window for
-                // the app to restart and reconnect; then exit (task kept).
-                waitCts.CancelAfter(GracePeriod);
-            }
-            // Never had a client: no timeout - wait indefinitely (the collector
-            // captures + buffers from start; the app may launch much later).
+            // Every client wait is bounded (the code-review fix - no orphaned
+            // elevated process): the grace window once a client connected, the
+            // first-client window before any (DeepScanAcceptLoop owns both).
+            waitCts.CancelAfter(DeepScanAcceptLoop.WaitWindow(hadClient));
 
             try
             {
@@ -443,12 +443,22 @@ public sealed class DeepScanCollector
             }
             catch (OperationCanceledException)
             {
-                if (hadClient)
+                DeepScanAcceptWaitCancellation cancellation = DeepScanAcceptLoop.ClassifyCancelledWait(
+                    _shutdownCts.IsCancellationRequested, hadClient);
+                if (cancellation == DeepScanAcceptWaitCancellation.Shutdown)
                 {
-                    Log("the app is gone (grace expired); collector exiting, logon task kept.");
-                    break;
+                    // The app is quitting: the loop's own condition exits.
+                    continue;
                 }
-                continue;
+
+                // A window expired with no client: exit cleanly, task kept -
+                // the logon task is the enable mechanism (it resumes at the
+                // next sign-in; a later same-session app launch revives the
+                // collector through the controller's task-triggered retry).
+                Log(cancellation == DeepScanAcceptWaitCancellation.GraceExpired
+                    ? "the app is gone (grace expired); collector exiting, logon task kept."
+                    : $"no app connected within {DeepScanAcceptLoop.FirstClientWait.TotalHours:0.#} hours; collector exiting - the logon task stays (it resumes Deep scan at the next sign-in).");
+                break;
             }
 
             hadClient = true;
