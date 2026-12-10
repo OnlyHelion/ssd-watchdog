@@ -40,17 +40,41 @@ public class WearCopyTests
     }
 
     [Fact]
-    public void SmartSwitchedOffSaysSoAndPointsTheWayBack()
+    public void SmartSwitchedOffSaysSoAndNothingElse()
     {
-        // Ticket #12: when the report says SMART is switched off on the drive
-        // itself, the row says so in plain language and points at the two
-        // ways back on - an elevated prompt (the one command) or the vendor
-        // tool. The generic "can't be read" line stays for genuine failures.
+        // Ticket #12's refinement: the notice is the user's own words and
+        // NOTHING else - no elevated-prompt command, no vendor tool. The way
+        // back is the [Enable] button beside it (EnableButtonLabel), which
+        // asks for admin rights and turns SMART back on. The generic
+        // "can't be read" line stays for genuine failures.
         string line = Assert.IsType<string>(WearCopy.WearSentence(
             Wear(smartAvailable: false, smartSupport: SmartSupportState.Disabled)));
-        Assert.Contains("SMART is switched off on this drive", line, StringComparison.Ordinal);
-        Assert.Contains("smartctl -s on", line, StringComparison.Ordinal);
+        Assert.Equal("SMART is switched off on this drive", line);
+        Assert.DoesNotContain("smartctl", line, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("vendor", line, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("elevated", line, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("can't be read", line, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void TheSwitchedOffNoticeIsExactlyWhatTheButtonShowsFor()
+    {
+        // The predicate both views use to pair the notice with its one
+        // action: only the drive-level switched-off state qualifies -
+        // genuine read failures keep the generic line and no button.
+        Assert.True(WearCopy.IsSmartDisabledNotice(
+            Wear(smartAvailable: false, smartSupport: SmartSupportState.Disabled)));
+
+        foreach (SmartSupportState support in new[]
+            { SmartSupportState.Unknown, SmartSupportState.Enabled, SmartSupportState.Unsupported })
+        {
+            Assert.False(WearCopy.IsSmartDisabledNotice(
+                Wear(smartAvailable: false, smartSupport: support)));
+        }
+
+        // A readable drive never shows the button, whatever it reports.
+        Assert.False(WearCopy.IsSmartDisabledNotice(
+            Wear(smartAvailable: true, smartSupport: SmartSupportState.Disabled)));
     }
 
     [Fact]
@@ -116,8 +140,9 @@ public class WearCopyTests
         // Spec's Simple-view plain-language rule: no "TBW", no "SMART", no
         // jargon - the row must read as plain English to a non-technical user.
         // Ticket #12's one exception: the switched-off line is the user's own
-        // wording ("SMART is switched off on this drive") and must name the
-        // one command that turns it back on - no jargon beyond the command.
+        // wording ("SMART is switched off on this drive") - and nothing else;
+        // ticket #12's refinement removed the command/vendor guidance text,
+        // so the line carries no jargon beyond the state's own name.
         string[] jargon =
         [
             "TBW", "SMART", "smartctl", "endurance", "Signature", "idle write rate",
@@ -144,9 +169,9 @@ public class WearCopyTests
         {
             foreach (var term in jargon)
             {
-                if (line == smartDisabledLine && term is "SMART" or "smartctl")
+                if (line == smartDisabledLine && term is "SMART")
                 {
-                    continue; // ticket #12: the drive's state and the one command are the words required
+                    continue; // ticket #12: the drive's state is the user's own words
                 }
 
                 Assert.DoesNotContain(term, line, StringComparison.OrdinalIgnoreCase);

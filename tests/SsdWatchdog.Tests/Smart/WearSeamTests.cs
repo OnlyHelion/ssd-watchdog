@@ -557,6 +557,48 @@ public class WearSeamTests
         Assert.Equal(SmartSupportState.Enabled, wear.SmartSupport);
     }
 
+    [Fact]
+    public void TheDevicesIdentityRidesTheWearInfoForTheEnableAction()
+    {
+        // Ticket #12's refinement: the switched-off notice pairs with the
+        // Enable action, and that action addresses the device - so the
+        // device name AND scan-open's type hint ride the wear info to the
+        // views (both views build their button's request from them).
+        var snapshot = new SmartDeviceSnapshot(
+            DeviceName: "/dev/sdb",
+            ModelName: "ST4000DM004-2CV104",
+            Protocol: SmartDeviceProtocol.Ata,
+            IsReadable: false,
+            ErrorMessage: "Smartctl is unable to read SMART data: SMART is disabled on this drive.",
+            ExitStatus: 2,
+            SmartSupport: SmartSupportState.Disabled,
+            TypeHint: "sat");
+
+        var wear = WearFor(snapshot);
+
+        Assert.NotNull(wear);
+        Assert.Equal("/dev/sdb", wear.DeviceName);
+        Assert.Equal("sat", wear.TypeHint);
+    }
+
+    [Fact]
+    public void TheTypeHintStaysNullWhenScanOpenReportedNone()
+    {
+        // The common shape: scan-open reported no -d hint for the device -
+        // the enable action then runs without one (smartctl auto-detects).
+        var snapshot = new SmartDeviceSnapshot(
+            DeviceName: "/dev/sda",
+            ModelName: "Samsung SSD 980 PRO 1TB",
+            Protocol: SmartDeviceProtocol.Nvme,
+            SmartStatusPassed: true);
+
+        var wear = WearFor(snapshot);
+
+        Assert.NotNull(wear);
+        Assert.Equal("/dev/sda", wear.DeviceName);
+        Assert.Null(wear.TypeHint);
+    }
+
     // ---------- per-device exposure + feed semantics ----------
 
     [Fact]

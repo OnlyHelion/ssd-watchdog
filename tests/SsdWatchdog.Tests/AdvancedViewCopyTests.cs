@@ -335,13 +335,16 @@ public class AdvancedViewCopyTests
     public void ADriveWhoseSmartIsSwitchedOffGetsTheSwitchedOffNote()
     {
         // Ticket #12: enabled=false with no health data is a stable drive-level
-        // state, not a read failure - the note says so and points at the way
-        // back (an elevated prompt's one command, or the vendor tool).
+        // state, not a read failure. Ticket #12's refinement: the note is the
+        // user's own words and NOTHING else - the way back is the [Enable]
+        // button beside it (WearCopy.EnableButtonLabel), not guidance text.
         string note = AdvancedViewCopy.WearUnavailableNoteFor(
             SmartFixtures.Wear(null, null, null, null, null, smartAvailable: false, smartSupport: SmartSupportState.Disabled));
+        Assert.Equal("SMART is switched off on this drive", note);
         Assert.Equal(AdvancedViewCopy.SmartDisabledNote, note);
-        Assert.Contains("SMART is switched off on this drive", note, StringComparison.Ordinal);
-        Assert.Contains("smartctl -s on", note, StringComparison.Ordinal);
+        Assert.DoesNotContain("smartctl", note, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("vendor", note, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("elevated", note, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]

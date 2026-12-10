@@ -223,6 +223,15 @@ public sealed class AdvancedViewData
             if (!wear.SmartAvailable)
             {
                 card.NoteText = AdvancedViewCopy.WearUnavailableNoteFor(wear);
+                if (WearCopy.IsSmartDisabledNotice(wear))
+                {
+                    // Ticket #12's refinement: the switched-off note pairs
+                    // with its ONE action - the Enable button - and the
+                    // button carries the device's identity.
+                    card.ShowSmartEnable = true;
+                    card.SmartDeviceName = wear.DeviceName;
+                    card.SmartTypeHint = wear.TypeHint;
+                }
             }
             else if (wear.PercentOfRatedEndurance is { } percent)
             {
@@ -393,6 +402,9 @@ public sealed class AdvancedViewData
         target.WrittenTotalSubLabel = source.WrittenTotalSubLabel;
         target.FactsLine = source.FactsLine;
         target.NoteText = source.NoteText;
+        target.ShowSmartEnable = source.ShowSmartEnable;
+        target.SmartDeviceName = source.SmartDeviceName;
+        target.SmartTypeHint = source.SmartTypeHint;
         target.HasTrend = source.HasTrend;
         target.Trend = source.Trend;
         target.TrendText = source.TrendText;
@@ -436,6 +448,15 @@ public sealed class AdvancedViewData
         if (!wear.SmartAvailable)
         {
             card.NoteText = AdvancedViewCopy.WearUnavailableNoteFor(wear);
+            if (WearCopy.IsSmartDisabledNotice(wear))
+            {
+                // Ticket #12's refinement: the switched-off note pairs with
+                // its ONE action - the Enable button - addressed to this
+                // card's device.
+                card.ShowSmartEnable = true;
+                card.SmartDeviceName = report.DeviceName;
+                card.SmartTypeHint = wear.TypeHint;
+            }
         }
         else if (wear.PercentOfRatedEndurance is { } percent)
         {
@@ -513,6 +534,9 @@ public sealed class AdvancedViewData
             target.WrittenTotalSubLabel = source.WrittenTotalSubLabel;
             target.FactsLine = source.FactsLine;
             target.NoteText = source.NoteText;
+            target.ShowSmartEnable = source.ShowSmartEnable;
+            target.SmartDeviceName = source.SmartDeviceName;
+            target.SmartTypeHint = source.SmartTypeHint;
             target.AutomationName = source.AutomationName;
         }
 
@@ -750,6 +774,19 @@ public sealed class DriveCardViewModel : INotifyPropertyChanged
 
     public string? NoteText { get => field; set => Set(ref field, value); }
 
+    /// <summary>True when the note is ticket #12's switched-off sentence: the
+    /// card pairs it with its ONE action - the [Enable] button (the decision
+    /// lives at the copy seam, WearCopy.IsSmartDisabledNotice).</summary>
+    public bool ShowSmartEnable { get => field; set => Set(ref field, value); }
+
+    /// <summary>The smartctl device name the enable action addresses (empty
+    /// unless <see cref="ShowSmartEnable"/>).</summary>
+    public string SmartDeviceName { get => field; set => Set(ref field, value); } = string.Empty;
+
+    /// <summary>The device's scan-open type hint (null when none), so the
+    /// enable action addresses the device exactly as the fleet read did.</summary>
+    public string? SmartTypeHint { get => field; set => Set(ref field, value); }
+
     public bool HasTrend { get => field; set => Set(ref field, value); }
 
     public TrendMark Trend { get => field; set => Set(ref field, value); }
@@ -838,6 +875,19 @@ public sealed class NamedDeviceCardViewModel : INotifyPropertyChanged
     public string? FactsLine { get => field; set => Set(ref field, value); }
 
     public string? NoteText { get => field; set => Set(ref field, value); }
+
+    /// <summary>True when the note is ticket #12's switched-off sentence: the
+    /// card pairs it with its ONE action - the [Enable] button (the decision
+    /// lives at the copy seam, WearCopy.IsSmartDisabledNotice).</summary>
+    public bool ShowSmartEnable { get => field; set => Set(ref field, value); }
+
+    /// <summary>The smartctl device name the enable action addresses (the
+    /// card's own device; empty unless <see cref="ShowSmartEnable"/>).</summary>
+    public string SmartDeviceName { get => field; set => Set(ref field, value); } = string.Empty;
+
+    /// <summary>The device's scan-open type hint (null when none), so the
+    /// enable action addresses the device exactly as the fleet read did.</summary>
+    public string? SmartTypeHint { get => field; set => Set(ref field, value); }
 
     public string AutomationName { get => field; set => Set(ref field, value); } = string.Empty;
 
