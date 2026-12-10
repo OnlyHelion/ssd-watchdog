@@ -14,3 +14,9 @@
 - UIA: last drive row (M:) outside the 780x540 viewport before scroll, inside after SetScrollPercent(100); toggle round trip + view-mode persistence across 3 restarts; scroll position preserved across the round trip.
 - Checks: build 0/0; tests 333/333 post-merge; single-exe publish 76.9 MB; launch + UIA green pre/post merge; config restored byte-exact; path-scoped kills only.
 - Notes: this UIA client reads ScrollPattern/RangeValue property values empty against WPF (method calls + rects are the evidence); Simple rows carry no kind chip (data owned by #3/#8); Advanced view untouched - #8's slice follows.
+
+## Hand-check round 1 - ticket #8 Advanced view (handcheck/r1-8, e44c060; merged 87ea204)
+- User hand-check: Writing-now strip bled into the title/HISTORY & WEAR line; stray two-point sparkline fragment on history-less drives; full-width bar on a 0.0 GB/day row; truncated model names unreadable; 3 cards per row at default size.
+- Fix: header restacked (strip below title, never overlaps); sparkline requires two complete days else an honest pending note; bars scale to a documented maximum (top writer, 1 GB/day floor) with a scale note; new MarqueeText rolls truncated names (30 px/s clock-phase, hover pause) with the interface tag locked at the edge and the full name in UIA; Advanced default 1300x780 = 4 cards per row on 1080p-class, work-area clamp kept.
+- Idle contract unchanged: amber presentation consumes DetectionResult.IdleWritersNow (raw names) only. 345 tests green (12 new); publish + UIA verified (no header collision default/narrow, 4 cards/row, marquee + locked chip, round trip); PrintWindow capture in the r1-8 work log.
+- Coordinator: hand-check r1 fixes all merged (#2 c7f8ace, #3 e434f29, #8 87ea204); local app state reset before round-2 test; tickets #2/#3/#8 stay open until the user's round-2 results pass.
