@@ -1,4 +1,3 @@
-using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 
@@ -63,10 +62,6 @@ public static class DeepScanLauncher
     /// non-elevated app cannot - "Access is denied" on /sc ONLOGON).</summary>
     public const string RegisterLogonTaskArgument = "--register-logon-task";
 
-    /// <summary>Win32 ERROR_CANCELLED: the user clicked No/Cancel on the UAC
-    /// prompt. Nothing changed - Deep scan stays unavailable.</summary>
-    private const int Win32ErrorCancelled = 1223;
-
     /// <summary>
     /// Pure: the argument string of one collector launch - the helper argument,
     /// plus the logon-task registration flag on the Enable launch. The ONE
@@ -79,16 +74,20 @@ public static class DeepScanLauncher
 
     /// <summary>
     /// Pure: classifies one launch attempt's outcome from its exception
-    /// (null = launched without error). The cancel branch is the ticket's
-    /// explicit requirement: a cancelled UAC prompt changes nothing - Deep scan
-    /// stays unavailable - and the elevation is never retried automatically.
+    /// (null = launched without error) - the ONE shared classification
+    /// (<see cref="LaunchClassifier"/>, code-review finding: the const +
+    /// switch lived 3x), mapped onto this domain's outcome. The cancel
+    /// branch is the ticket's explicit requirement: a cancelled UAC prompt
+    /// changes nothing - Deep scan stays unavailable - and the elevation is
+    /// never retried automatically.
     /// </summary>
-    public static DeepScanLaunchOutcome ClassifyOutcome(Exception? error) => error switch
-    {
-        null => DeepScanLaunchOutcome.Launched,
-        Win32Exception { NativeErrorCode: Win32ErrorCancelled } => DeepScanLaunchOutcome.Cancelled,
-        _ => DeepScanLaunchOutcome.Failed,
-    };
+    public static DeepScanLaunchOutcome ClassifyOutcome(Exception? error) =>
+        LaunchClassifier.Classify(error) switch
+        {
+            LaunchClassifier.Outcome.Launched => DeepScanLaunchOutcome.Launched,
+            LaunchClassifier.Outcome.Cancelled => DeepScanLaunchOutcome.Cancelled,
+            _ => DeepScanLaunchOutcome.Failed,
+        };
 
     /// <summary>
     /// Pure: whether one launch outcome earns the Enable flow's follow-through
