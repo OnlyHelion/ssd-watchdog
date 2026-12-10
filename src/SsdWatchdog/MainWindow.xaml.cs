@@ -1,6 +1,5 @@
 using System.ComponentModel;
 using System.Diagnostics;
-using System.Globalization;
 using System.Windows;
 using System.Windows.Automation;
 using SsdWatchdog.Config;
@@ -17,7 +16,10 @@ namespace SsdWatchdog;
 /// toggle and persisted across restarts via the config file's view section.
 /// The pinned header is one anatomy in both views (hand-check r2): brand +
 /// subtitle left, a single ghost-family action right that is the view's way
-/// out. <see cref="UpdateFromResult"/> is fed by the monitor loop (via the UI
+/// out. The follow-up capture (issue #2) unified the header's copy further:
+/// the subtitle is the SAME tagline in both views (no per-view HISTORY &amp;
+/// WEAR line), and the way back reads just "Simple view".
+/// <see cref="UpdateFromResult"/> is fed by the monitor loop (via the UI
 /// dispatcher) as snapshots arrive - both panels are projected from every
 /// result, so the round trip returns to the SAME Simple view.
 ///
@@ -66,11 +68,13 @@ public partial class MainWindow : Window
     private ViewMode _viewMode = ViewMode.Simple;
 
     /// <summary>The unified header's right-hand action: one ghost button whose
-    /// label and meaning follow the view (hand-check r2).</summary>
+    /// label and meaning follow the view (hand-check r2; the follow-up capture
+    /// asked for just "Simple view" on the way back - screen-reader text
+    /// matches the visible label).</summary>
     private const string AdvancedViewLabel = "Advanced view";
-    private const string BackToSimpleLabel = "Back to simple view";
+    private const string SimpleViewLabel = "Simple view";
     private const string AdvancedViewHelp = "Show the full dashboard with all technical details";
-    private const string BackToSimpleHelp = "Return to the plain-language Simple view";
+    private const string SimpleViewHelp = "Return to the plain-language Simple view";
 
     public MainWindow()
     {
@@ -282,11 +286,9 @@ public partial class MainWindow : Window
         }
 
         // The Advanced dashboard (ticket #8): same snapshot, technical figures.
+        // The unified header's subtitle is view-independent (issue #2
+        // follow-up): the SAME tagline in both views, set once in XAML.
         Dashboard.Update(snapshot);
-
-        // The unified header's subtitle in Advanced mode carries the dashboard's
-        // HISTORY & WEAR line with its live timestamp (hand-check r2).
-        RefreshHeaderSubLine(_viewMode == ViewMode.Advanced);
     }
 
     /// <summary>
@@ -351,12 +353,12 @@ public partial class MainWindow : Window
 
         // The unified header stays pinned in BOTH views (hand-check r2): same
         // anatomy everywhere - brand + subtitle left, one ghost action right.
-        // Only the subtitle copy and the action's label/meaning change; the
+        // The subtitle is the SAME tagline in both views (issue #2
+        // follow-up); only the action's label/meaning change, and the
         // dashboard carries no header or back chrome of its own.
-        ViewToggleButton.Content = advanced ? BackToSimpleLabel : AdvancedViewLabel;
-        AutomationProperties.SetName(ViewToggleButton, advanced ? BackToSimpleLabel : AdvancedViewLabel);
-        AutomationProperties.SetHelpText(ViewToggleButton, advanced ? BackToSimpleHelp : AdvancedViewHelp);
-        RefreshHeaderSubLine(advanced);
+        ViewToggleButton.Content = advanced ? SimpleViewLabel : AdvancedViewLabel;
+        AutomationProperties.SetName(ViewToggleButton, advanced ? SimpleViewLabel : AdvancedViewLabel);
+        AutomationProperties.SetHelpText(ViewToggleButton, advanced ? SimpleViewHelp : AdvancedViewHelp);
 
         // Simple-view chrome hides in the Advanced view: the scrolling column
         // hides as one (hand-check r1: the verdict, rows and footer are a
@@ -383,32 +385,6 @@ public partial class MainWindow : Window
         {
             ConfigFile.SaveViewMode(mode);
         }
-    }
-
-    /// <summary>
-    /// The unified header's subtitle (hand-check r2): the Simple view's brand
-    /// tagline, or - in the Advanced view - the dashboard's "HISTORY & WEAR ·
-    /// &lt;generated&gt;" line: same anatomy, per-view content. The timestamp
-    /// follows the latest snapshot; before the first tick the label stands
-    /// alone rather than showing an empty or stale figure.
-    /// </summary>
-    private void RefreshHeaderSubLine(bool advanced)
-    {
-        if (!advanced)
-        {
-            BrandSubText.Text = SimpleViewPlaceholder.BrandTagline;
-            return;
-        }
-
-        string line = AdvancedViewCopy.HistoryWearSubLabel;
-        if (_lastSnapshot is { } snapshot)
-        {
-            line = string.Join(
-                " · ",
-                line,
-                snapshot.Result.Timestamp.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture));
-        }
-        BrandSubText.Text = line;
     }
 
     /// <summary>
