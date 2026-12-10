@@ -61,15 +61,11 @@ public partial class App : Application
     private DetectionEngine? _engine;
     private DeepScanController? _deepScanController;
 
-    // Deep-scan control state (ticket #26): the busy flag + the last flow's
-    // plain-language message (the control's status line; set by the flows,
-    // read by the projection on the UI thread), and the last observed
-    // controller tuple - the reconnect loop re-fires StateChanged every few
-    // seconds while the collector is absent, and only a REAL transition
-    // re-projects the UI.
-    private volatile bool _deepScanBusy;
-    private volatile string? _deepScanMessage;
-    private (bool Enabled, bool Connected, bool Degraded)? _lastDeepScanObserved;
+    // Deep-scan control state (ticket #26): ONE small state object (code-
+    // review finding - the data clump: the busy flag + the last flow's
+    // plain-language message + the last observed controller tuple travelled
+    // together through the flows and the resolver) - see DeepScanFlowState.
+    private readonly DeepScanFlowState _deepScanFlow = new();
 
     /// <summary>Days of per-drive history the Advanced view's trend/sparkline reads.</summary>
     private const int DriveDayHistoryDays = 8;
@@ -547,14 +543,17 @@ public partial class App : Application
         // resolver pattern, the SmartEnableInProgress precedent).
         mainWindow.DeepScanToggleRequested += HandleDeepScanToggleRequested;
         mainWindow.DeepScanStateProvider = () =>
-            _deepScanController is { } controller
+        {
+            (bool busy, string? message) = _deepScanFlow.Snapshot();
+            return _deepScanController is { } controller
                 ? new DeepScanControlState(
                     controller.IsEnabled,
                     controller.IsCollectorConnected,
                     controller.IsDegraded,
-                    _deepScanBusy,
-                    _deepScanMessage)
+                    busy,
+                    message)
                 : new DeepScanControlState(false, false, false, false, null);
+        };
 
         // Allowlist path verification (ticket #7): resolves image paths only
         // for candidates matching a path-bearing allowlist entry; a no-op
@@ -815,13 +814,10 @@ public partial class App : Application
         // collector is absent, and only a real transition moves the UI.
         (bool enabled, bool connected, bool degraded) observed =
             (controller.IsEnabled, controller.IsCollectorConnected, controller.IsDegraded);
-        if (_lastDeepScanObserved == observed)
+        if (_deepScanFlow.ObserveChanged(observed))
         {
-            return;
+            ReprojectDeepScanState();
         }
-
-        _lastDeepScanObserved = observed;
-        ReprojectDeepScanState();
     }
 
     /// <summary>
@@ -836,7 +832,7 @@ public partial class App : Application
     private void HandleDeepScanToggleRequested(object? sender, EventArgs e)
     {
         DeepScanController? controller = _deepScanController;
-        if (controller is null || _deepScanBusy)
+        if (controller is null || _deepScanFlow.IsBusy)
         {
             return;
         }
@@ -848,14 +844,17 @@ public partial class App : Application
 
     private async Task RunDeepScanEnableAsync(DeepScanController controller)
     {
-        _deepScanBusy = true;
-        _deepScanMessage = AdvancedViewCopy.DeepScanAwaitingPromptStatus;
+        _deepScanFlow.BeginFlow(AdvancedViewCopy.DeepScanAwaitingPromptStatus);
         ReprojectDeepScanState();
 
+        // The defensive default: the failed outcome, whatever happens (the
+        // flow classifies its own failures; the line stays honest - never a
+        // stranded busy state).
+        string? outcome = AdvancedViewCopy.DeepScanFailedStatus;
         try
         {
             DeepScanEnableResult result = await Task.Run(() => controller.EnableAsync());
-            _deepScanMessage = result.Outcome switch
+            outcome = result.Outcome switch
             {
                 // Enabled: the state speaks for itself (the on-status line);
                 // cancelled/failed: the honest, plain-language outcome - the
@@ -867,39 +866,36 @@ public partial class App : Application
         }
         catch (Exception ex)
         {
-            // The flow classifies its own failures; a defensive catch keeps
-            // the line honest whatever happens (never a stranded busy state).
             Debug.WriteLine($"[ssd-watchdog] deep-scan enable flow failed: {ex.Message}");
-            _deepScanMessage = AdvancedViewCopy.DeepScanFailedStatus;
         }
         finally
         {
-            _deepScanBusy = false;
+            _deepScanFlow.EndFlow(outcome);
             ReprojectDeepScanState();
         }
     }
 
     private async Task RunDeepScanDisableAsync(DeepScanController controller)
     {
-        _deepScanBusy = true;
-        _deepScanMessage = AdvancedViewCopy.DeepScanTurningOffStatus;
+        _deepScanFlow.BeginFlow(AdvancedViewCopy.DeepScanTurningOffStatus);
         ReprojectDeepScanState();
 
+        // The defensive default: the disable-failed outcome, whatever happens.
+        string? outcome = AdvancedViewCopy.DeepScanDisableFailedStatus;
         try
         {
             DeepScanDisableResult result = await Task.Run(() => controller.DisableAsync());
-            _deepScanMessage = result.Outcome == DeepScanDisableOutcome.Disabled
+            outcome = result.Outcome == DeepScanDisableOutcome.Disabled
                 ? null // the off-state disclosure speaks for itself
                 : AdvancedViewCopy.DeepScanDisableFailedStatus;
         }
         catch (Exception ex)
         {
             Debug.WriteLine($"[ssd-watchdog] deep-scan disable flow failed: {ex.Message}");
-            _deepScanMessage = AdvancedViewCopy.DeepScanDisableFailedStatus;
         }
         finally
         {
-            _deepScanBusy = false;
+            _deepScanFlow.EndFlow(outcome);
             ReprojectDeepScanState();
         }
     }
@@ -1277,5 +1273,84 @@ public partial class App : Application
         _trayIcon?.Dispose();
         _trayIcon = null;
         base.OnExit(e);
+    }
+
+    /// <summary>
+    /// The Deep-scan control's flow state (code-review finding - the data
+    /// clump): the busy flag + the last flow's plain-language message (the
+    /// control's status line; set by the flows, read by the projection on the
+    /// UI thread) + the last observed controller tuple (the reconnect loop
+    /// re-fires StateChanged every few seconds while the collector is absent,
+    /// and only a REAL transition re-projects the UI) - they travel together
+    /// through the flows and the resolver, so they live in ONE small state
+    /// object (the DeepScanControlState precedent for the projection's input;
+    /// this is the App's mutable companion).
+    ///
+    /// One gate, because the writers span threads: the flows resolve on the
+    /// UI thread's continuations, while the observed tuple updates on the
+    /// controller's threads (the connection loop, the Enable/Disable flows) -
+    /// the SmartEnableCoordinator's gated-state precedent. The three pieces
+    /// are only ever read/written as a whole through these methods.
+    /// </summary>
+    private sealed class DeepScanFlowState
+    {
+        private readonly object _gate = new();
+        private bool _busy;
+        private string? _message;
+        private (bool Enabled, bool Connected, bool Degraded)? _lastObserved;
+
+        /// <summary>The click's guard: is a flow in flight.</summary>
+        public bool IsBusy
+        {
+            get { lock (_gate) { return _busy; } }
+        }
+
+        /// <summary>The resolver's read: the busy flag + the last flow's
+        /// message, as one consistent snapshot.</summary>
+        public (bool Busy, string? Message) Snapshot()
+        {
+            lock (_gate)
+            {
+                return (_busy, _message);
+            }
+        }
+
+        /// <summary>A flow starts: busy + the wait-state message.</summary>
+        public void BeginFlow(string waitMessage)
+        {
+            lock (_gate)
+            {
+                _busy = true;
+                _message = waitMessage;
+            }
+        }
+
+        /// <summary>A flow resolves: not busy + the outcome message (null =
+        /// the state speaks for itself).</summary>
+        public void EndFlow(string? outcomeMessage)
+        {
+            lock (_gate)
+            {
+                _busy = false;
+                _message = outcomeMessage;
+            }
+        }
+
+        /// <summary>The controller's state changed: true when the observed
+        /// tuple ACTUALLY changed (the caller re-projects then; an unchanged
+        /// tuple is the reconnect loop's idle re-fire and moves nothing).</summary>
+        public bool ObserveChanged((bool Enabled, bool Connected, bool Degraded) observed)
+        {
+            lock (_gate)
+            {
+                if (_lastObserved == observed)
+                {
+                    return false;
+                }
+
+                _lastObserved = observed;
+                return true;
+            }
+        }
     }
 }
