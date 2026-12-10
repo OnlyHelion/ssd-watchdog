@@ -51,6 +51,7 @@ public partial class App : Application
     private IdleSignalDetector? _idleDetector;
     private MonitorLoop? _monitorLoop;
     private SmartSamplingLoop? _smartLoop;
+    private SmartEnableCoordinator? _smartEnableCoordinator;
     private MenuItem? _startWithWindowsMenuItem;
     private SqliteStore? _sqliteStore;
     private RollupRecorder? _rollupRecorder;
@@ -260,6 +261,49 @@ public partial class App : Application
             monitoringConfig.SmartSamplingInterval,
             monitoringConfig.SmartInitialSampleDelay);
         _smartLoop.Start();
+
+        // The Enable action's in-progress state (ticket #12's refinement, the
+        // spinner round): the user's hand-check saw the round trip go
+        // "static" between the UAC approval and the refreshed line - "if
+        // something was happening it should do like a loading spinner". The
+        // click marks the device in progress SYNCHRONOUSLY (the spinner
+        // takes the button's place straight away), the elevated launch runs
+        // off-thread, and the state resolves with the launch result, the
+        // single post-enable re-read, or the absolute timeout - never
+        // forever. Both views read the state through the resolvers below.
+        SmartSamplingLoop smartLoop = _smartLoop; // just constructed; the flow's seam reads it per click.
+        _smartEnableCoordinator = new SmartEnableCoordinator(
+            scheduleRefresh: (device, typeHint) => smartLoop.SchedulePostEnableRefresh(device, typeHint));
+        _smartEnableCoordinator.InProgressChanged += _ => ReprojectSmartEnableState();
+        mainWindow.SmartEnableInProgress = device => _smartEnableCoordinator?.IsInProgress(device) ?? false;
+    }
+
+    /// <summary>
+    /// The Enable in-progress state changed (ticket #12's refinement, the
+    /// spinner round): re-project the last snapshot so the spinner - or its
+    /// revert to the notice + button - shows straight away. The change may
+    /// come from any thread (the click, the flow, the publish); the
+    /// projection is UI-thread-owned, like every other update here.
+    /// </summary>
+    private void ReprojectSmartEnableState()
+    {
+        var window = _mainWindow;
+        if (window is null)
+        {
+            return;
+        }
+
+        try
+        {
+            window.Dispatcher.BeginInvoke(() => window.ReprojectLastSnapshot());
+        }
+        catch (Exception ex)
+        {
+            // Shutdown noise: the dispatcher is gone with the app (the user
+            // can exit while an enable flow is still pending); the
+            // in-progress state dies with it - nothing left to re-project.
+            Debug.WriteLine($"[ssd-watchdog] smart enable re-project skipped: {ex.Message}");
+        }
     }
 
     /// <summary>
@@ -274,6 +318,14 @@ public partial class App : Application
     private void OnSmartSampled(DetectionEngine engine, IReadOnlyList<SmartWearObservation> observations)
     {
         engine.FeedSmartWear(observations);
+
+        // Ticket #12's refinement, the spinner round: every published fleet
+        // settles the Enable in-progress state - a device that was Enabling
+        // and now reads readable has its notice->data transition under way
+        // (the spinner's job is done). The settle is SILENT: the line
+        // refreshes with this fleet's next projection, and re-projecting at
+        // the settle would flash the stale fleet's notice + button back.
+        _smartEnableCoordinator?.ObservePublish(observations);
 
         var recorder = _rollupRecorder;
         if (recorder is null)
@@ -301,29 +353,30 @@ public partial class App : Application
 
     /// <summary>
     /// One Enable click (ticket #12's refinement): the ONLY path in the app
-    /// that elevates or runs smartctl -s. Launch the bundled smartctl
-    /// elevated (the UAC prompt) off the UI thread - the prompt is modal and
-    /// the dispatcher must stay responsive - and schedule the SMART loop's
-    /// single targeted re-read of that device ONLY when the launch actually
-    /// happened. A cancelled prompt (Win32 ERROR_CANCELLED), or any failed
-    /// launch, changes nothing: the notice stays, no re-read is scheduled,
-    /// and the elevation is never retried automatically.
+    /// that elevates or runs smartctl -s. The coordinator owns the
+    /// in-progress state + the flow (ticket #12's refinement, the spinner
+    /// round): the click marks the device in progress SYNCHRONOUSLY (the
+    /// spinner takes the button's place straight away), the elevated launch
+    /// runs off the UI thread (the UAC prompt is modal and the dispatcher
+    /// must stay responsive), and the single post-enable re-read is
+    /// scheduled ONLY when the launch actually happened. A cancelled prompt
+    /// (Win32 ERROR_CANCELLED), or any failed launch, changes nothing: the
+    /// state reverts straight away, no re-read is scheduled, and the
+    /// elevation is never retried automatically.
     /// </summary>
     private void HandleSmartEnableRequested(SmartEnableRequest request)
     {
-        _ = Task.Run(() =>
+        if (_smartEnableCoordinator is { } coordinator)
         {
-            SmartEnableLaunchOutcome outcome =
-                SmartEnableLauncher.LaunchEnable(request.DeviceName, request.TypeHint);
-
-            if (SmartEnableLauncher.EarnsPostEnableRefresh(outcome))
-            {
-                // The elevated smartctl is running: ONE re-read a few seconds
-                // later, through the existing reader/mapping path (ticket
-                // #12's refinement). Nothing here ever re-elevates.
-                _smartLoop?.SchedulePostEnableRefresh(request.DeviceName, request.TypeHint);
-            }
-        });
+            _ = coordinator.HandleEnableRequested(request);
+        }
+        else
+        {
+            // Unreachable in practice (the coordinator is wired with the
+            // monitoring stack, before any click can land); a click that
+            // arrives before it exists simply does nothing.
+            Debug.WriteLine("[ssd-watchdog] Enable requested before the coordinator was wired; click ignored.");
+        }
     }
 
     /// <summary>

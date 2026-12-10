@@ -116,6 +116,41 @@ public partial class MainWindow : Window
     /// </summary>
     public event Action<SmartEnableRequest>? SmartEnableRequested;
 
+    private Func<string, bool> _smartEnableInProgress = _ => false;
+
+    /// <summary>
+    /// Whether one device's Enable action is in progress (ticket #12's
+    /// refinement, the spinner round): the projection swaps the switched-off
+    /// notice's [Enable] button for the spinner while it is true, in BOTH
+    /// views (the setter fans the resolver out to the dashboard's cards).
+    /// The App owns the state (Smart.SmartEnableCoordinator); this is its
+    /// read side. Null = never in progress.
+    /// </summary>
+    public Func<string, bool>? SmartEnableInProgress
+    {
+        set
+        {
+            _smartEnableInProgress = value ?? (_ => false);
+            Dashboard.SetSmartEnableInProgressResolver(_smartEnableInProgress);
+        }
+    }
+
+    /// <summary>
+    /// Re-projects the last snapshot onto both views (ticket #12's
+    /// refinement, the spinner round): the App calls this when the Enable
+    /// in-progress state changes (the click's spinner, or its revert), so
+    /// the line shows it straight away - the next monitor tick would show
+    /// it too, but the user just clicked. Null before the first tick:
+    /// nothing to re-project.
+    /// </summary>
+    public void ReprojectLastSnapshot()
+    {
+        if (_lastSnapshot is { } snapshot)
+        {
+            UpdateFromResult(snapshot);
+        }
+    }
+
     /// <summary>
     /// Projects one snapshot onto both views: the Simple view's verdict
     /// line, per-drive rows, named problems, early warnings, Self-footprint
@@ -184,15 +219,21 @@ public partial class MainWindow : Window
             .Select(s =>
             {
                 WearInfo? wear = s.Wear;
+                // Ticket #12's refinement: the switched-off notice pairs with
+                // its ONE action - the Enable button - and the button carries
+                // the device's identity so the launch can address it. Ticket
+                // #12's refinement, the spinner round: while an Enable action
+                // is in progress for the device, the spinner takes the
+                // button's place (the decision is the row VM's pure seam).
+                (bool showButton, bool showSpinner) = DriveRowViewModel.SmartEnableActionFor(wear, _smartEnableInProgress);
                 return new DriveRowViewModel
                 {
                     Drive = s.Drive,
                     State = s.State,
                     WearSentence = wear is not null ? WearCopy.WearSentence(wear) : null,
-                    // Ticket #12's refinement: the switched-off notice pairs with
-                    // its ONE action - the Enable button - and the button carries
-                    // the device's identity so the launch can address it.
                     ShowSmartEnable = wear is not null && WearCopy.IsSmartDisabledNotice(wear),
+                    ShowSmartEnableButton = showButton,
+                    ShowSmartEnableSpinner = showSpinner,
                     SmartDeviceName = wear?.DeviceName ?? string.Empty,
                     SmartTypeHint = wear?.TypeHint,
                     Problems = problemsByDrive.GetValueOrDefault(s.Drive) ?? [],

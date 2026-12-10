@@ -1,4 +1,5 @@
 using SsdWatchdog.Detection;
+using SsdWatchdog.Smart;
 
 namespace SsdWatchdog;
 
@@ -43,6 +44,46 @@ public sealed class DriveRowViewModel
     /// <summary>The device's scan-open type hint (null when none), so the
     /// enable action addresses the device exactly as the fleet read did.</summary>
     public string? SmartTypeHint { get; init; }
+
+    /// <summary>True when the switched-off notice shows AND no Enable action
+    /// is in progress for this row's device: the [Enable] button renders
+    /// beside the sentence (ticket #12's refinement, the spinner round -
+    /// while an action IS in progress the spinner takes the button's place
+    /// instead; <see cref="SmartEnableActionFor"/> is the decision).</summary>
+    public bool ShowSmartEnableButton { get; init; }
+
+    /// <summary>True when the switched-off notice shows AND this row's
+    /// Enable action IS in progress: the small spinner renders IN PLACE OF
+    /// the button until the post-enable refresh resolves, the launch
+    /// reverts it, or the absolute timeout ends it
+    /// (Smart.SmartEnableCoordinator owns the state).</summary>
+    public bool ShowSmartEnableSpinner { get; init; }
+
+    /// <summary>
+    /// The switched-off notice's action state for one row (ticket #12's
+    /// refinement, the spinner round): the [Enable] button shows when the
+    /// notice shows and no Enable action is in progress; the spinner shows
+    /// IN PLACE OF the button while one is. The decision is a pure seam -
+    /// both views' factories make it the same way - so it is unit-testable
+    /// without a window. Internal for the tests (the views consume it
+    /// through the projection).
+    /// </summary>
+    /// <param name="wear">The row's wear info (null before the first SMART
+    /// sample).</param>
+    /// <param name="enableInProgress">Whether one device's Enable action is
+    /// in progress (the coordinator's read side; null = never).</param>
+    internal static (bool ShowButton, bool ShowSpinner) SmartEnableActionFor(
+        WearInfo? wear,
+        Func<string, bool>? enableInProgress)
+    {
+        if (wear is null || !WearCopy.IsSmartDisabledNotice(wear))
+        {
+            return (false, false); // no switched-off notice: neither the button nor the spinner.
+        }
+
+        bool inProgress = enableInProgress?.Invoke(wear.DeviceName) ?? false;
+        return inProgress ? (false, true) : (true, false);
+    }
 
     public bool HasProblems => Problems.Count > 0;
 
