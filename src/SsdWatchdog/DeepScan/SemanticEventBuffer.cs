@@ -36,6 +36,16 @@ public sealed class SemanticEventBuffer
     /// <summary>Append one semantic event (arrival order; no eviction here).</summary>
     public void Add(SemanticWriteEvent write) => _events.Enqueue(write);
 
+    /// <summary>Append a drained batch (arrival order; no eviction here - the
+    /// dispatch cadence calls <see cref="Trim"/>).</summary>
+    public void AddMany(IEnumerable<SemanticWriteEvent> writes)
+    {
+        foreach (SemanticWriteEvent write in writes)
+        {
+            _events.Enqueue(write);
+        }
+    }
+
     /// <summary>
     /// Evict from the oldest end: everything strictly older than the age bound,
     /// then - while still over the count bound - the oldest until the bound is
