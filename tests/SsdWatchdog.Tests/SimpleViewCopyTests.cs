@@ -238,6 +238,24 @@ public class SimpleViewCopyTests
             SimpleViewCopy.BudgetProblemDriveLine("backup", 512_300_000, "C:"));
     }
 
+    [Theory]
+    [InlineData(0L)]
+    [InlineData(999_999_999L)]      // just below the boundary: MB
+    [InlineData(1_000_000_000L)]    // the boundary belongs to GB
+    [InlineData(2_400_000_000L)]
+    [InlineData(11_800_000_000L)]
+    public void BudgetProblemFiguresNeverDriftFromTheAdvancedFigures(long bytes)
+    {
+        // The same figure on both surfaces (code-review finding): the Simple
+        // view's drive mention and the Advanced view's attribution figures
+        // are ONE figure - the shared formatter (the SignatureNote precedent:
+        // keeping both surfaces' templates together is what stops them
+        // drifting apart; the copies were character-identical by paste).
+        Assert.Equal(
+            $"chrome wrote {AdvancedViewCopy.FormatAttributionBytes(bytes)}, mostly to E:",
+            SimpleViewCopy.BudgetProblemDriveLine("chrome", bytes, "E:"));
+    }
+
     [Fact]
     public void BudgetProblemTodayLineIsThePlainLanguageProblemCopy()
     {
