@@ -49,3 +49,9 @@
 - Verified: scratch run, mid row (t31charlie), PrintWindow adjacency + UIA adjacency=True + tick survival + Close/re-click cycle (evidence %TEMP%\opencode\ticket31-scratch\); suite 673/673. Scratch killed at step end; only installed 26024 remains.
 - Pre-check OK, awaiting user hand-check. Notes: %TEMP%\opencode\ssd-watchdog-notes\ticket-31-drilldown-at-row.md.
 
+## Hand-check round 1 - #34 footer hairline (fixer, handcheck/footer-hairline @ 9026ee5, coordinator merge 3d6f2f9)
+- The leaderboard/Deep-scan boundary carried TWO parallel hairlines 12 px apart (last writer row's bottom rule + the footer's top rule) with an empty strip between - read as a broken row. Dropped the footer's top hairline: the row rule is the ONE section boundary, 22 px of section air + the bold heading carry the break; chosen over a last-row suppression trigger because #31's in-flight re-parenting relies on the row rule and row templates regenerate every tick. DrillDownPanel untouched; shape-independent of #31 (ort auto-merge clean).
+- Evidence: PrintWindow before/after in scratch (SSD_WATCHDOG_DATA_DIR, seeded writers; %TEMP%\opencode\ticket34-scratch\shots\): double rule -> single rule, heading y 986->985 = the removed 1 px; last row identical y in both runs.
+- Build 0/0, tests 673/673 Debug+Release; scratch instance killed, installed 26024 untouched, no residue.
+- Pre-check OK, awaiting user hand-check. Notes: %TEMP%\opencode\ssd-watchdog-notes\ticket-34-footer-hairline.md.
+
