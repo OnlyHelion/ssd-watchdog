@@ -201,9 +201,6 @@
         <Style x:Key="ChipAllowTextStyle" TargetType="TextBlock" BasedOn="{StaticResource ChipTextStyle}">
             <Setter Property="Foreground" Value="{StaticResource GreyLightBrush}" />
         </Style>
-        <Style x:Key="ChipSelfTextStyle" TargetType="TextBlock" BasedOn="{StaticResource ChipTextStyle}">
-            <Setter Property="Foreground" Value="{StaticResource SelfFootprintLightBrush}" />
-        </Style>
         <Style x:Key="ChipFixTextStyle" TargetType="TextBlock" BasedOn="{StaticResource ChipTextStyle}">
             <Setter Property="Foreground" Value="{StaticResource HealthyLightBrush}" />
         </Style>

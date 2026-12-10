@@ -305,14 +305,18 @@ public class AdvancedViewCopyTests
     // ---------- Self-footprint panel ----------
 
     [Theory]
-    [InlineData(5_200_000_000.0, "5.2", "GB/day")]
-    [InlineData(5_200_000.0, "5.2", "MB/day")]
-    [InlineData(500_000.0, "0.5", "MB/day")]
-    [InlineData(0.0, "0.0", "MB/day")]
+    [InlineData(5_200_000_000.0, "5.2", "GB today")]
+    [InlineData(1_000_000_000.0, "1.0", "GB today")] // the boundary belongs to GB
+    [InlineData(5_200_000.0, "5.2", "MB today")]
+    [InlineData(500_000.0, "0.5", "MB today")]
+    [InlineData(0.0, "0.0", "MB today")]
     public void FootprintTodaySwitchesUnitsHonestly(double bytes, string value, string unit)
     {
+        // Issue #8 follow-up: the figure is a TODAY TOTAL, not a rate - the
+        // unit says "today", never "/day" (the old "MB/day" read like a rate).
         Assert.Equal(value, AdvancedViewCopy.FootprintTodayValue(bytes));
         Assert.Equal(unit, AdvancedViewCopy.FootprintTodayUnit(bytes));
+        Assert.DoesNotContain("/", unit, StringComparison.Ordinal);
     }
 
     [Theory]
