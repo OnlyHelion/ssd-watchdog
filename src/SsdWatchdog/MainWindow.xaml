@@ -30,10 +30,12 @@
         so the two never nest.
         The pinned header is ONE anatomy in both views (hand-check r2): brand
         + subtitle left, a single ghost-family action right whose label and
-        meaning follow the view. The scrolling column insets its right edge
-        (SimpleContent margin) so the scrollbar keeps breathing room from the
-        cards while sitting inside the shell's right margin - the same spacing
-        the left side has (hand-check r2).
+        meaning follow the view. Hand-check r4 (ticket #2): both views'
+        content columns span the SAME symmetric inset - the shell margins
+        below are the only horizontal spacing in either view - and the
+        scrollbar is an overlay (thin semi-transparent thumb floating over
+        the content's right edge, App.xaml's OverlayScrollViewerStyle), so
+        the right margin never reads larger than the left while scrolling.
         Semantic colours: green = healthy, amber = anomaly (red is reserved
         for signature-confirmed problems, ticket #4).
     -->
@@ -71,14 +73,16 @@
         <!-- Simple view body: one scrolling column. The verdict card, the
              update notice, the drive rows / problem rows and the footer all
              live inside, so nothing is ever out of reach at any window size.
-             The column's right inset (12) is the scrollbar's breathing room
-             (hand-check r2): the cards stop short of the scrollbar instead of
-             touching it, and the scrollbar itself sits inside the shell's
-             right margin - the spacing the left side has. -->
+             Hand-check r4 (ticket #2): the column spans the shell cell edge
+             to edge - the SAME symmetric inset the Advanced dashboard uses -
+             and the scrollbar overlays the column's right edge
+             (OverlayScrollViewerStyle) instead of reserving a right margin,
+             so left and right read equal with or without the bar up. -->
         <ScrollViewer x:Name="SimpleScroll" Grid.Row="1"
+                      Style="{StaticResource OverlayScrollViewerStyle}"
                       VerticalScrollBarVisibility="Auto"
                       HorizontalScrollBarVisibility="Disabled">
-            <StackPanel x:Name="SimpleContent" Margin="0,0,12,0" VerticalAlignment="Top">
+            <StackPanel x:Name="SimpleContent" Margin="0" VerticalAlignment="Top">
 
                 <!-- Verdict card: status dot + one-line verdict (updated live) -->
                 <Border x:Name="VerdictCard"

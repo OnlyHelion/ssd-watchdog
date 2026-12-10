@@ -14,16 +14,20 @@
         as a label (ring automation name + numeral, bar + GB/day, sparkline +
         TB/day figure). The shell owns the unified header row (brand + the
         view-dependent right button - hand-check round 2): the dashboard
-        carries no back bar and no duplicate title, and its scroll column is
-        inset from the window edge. WPF deviations noted in the ticket report:
-        no letter-spacing/text-transform, no tabular figures.
+        carries no back bar and no duplicate title. Hand-check r4 (ticket
+        #2): its scroll column spans the shell's symmetric inset - the same
+        horizontal spacing the Simple view uses - and scrolls under an
+        overlay scrollbar (OverlayScrollViewerStyle) that floats over the
+        column's right edge instead of eating into it. WPF deviations noted
+        in the ticket report: no letter-spacing/text-transform, no tabular
+        figures.
     -->
     <ScrollViewer Background="{StaticResource WindowBackgroundBrush}"
-                  Margin="0,0,12,0"
+                  Style="{StaticResource OverlayScrollViewerStyle}"
                   VerticalScrollBarVisibility="Auto"
                   HorizontalScrollBarVisibility="Disabled">
         <StackPanel>
-            <Grid Margin="22,20,12,22">
+            <Grid Margin="0,20,0,22">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
