@@ -23,6 +23,12 @@
         content overflows a compact window and every row stays reachable
         (hand-check r1). The Advanced dashboard carries its own ScrollViewer,
         so the two never nest.
+        The pinned header is ONE anatomy in both views (hand-check r2): brand
+        + subtitle left, a single ghost-family action right whose label and
+        meaning follow the view. The scrolling column insets its right edge
+        (SimpleContent margin) so the scrollbar keeps breathing room from the
+        cards while sitting inside the shell's right margin - the same spacing
+        the left side has (hand-check r2).
         Semantic colours: green = healthy, amber = anomaly (red is reserved
         for signature-confirmed problems, ticket #4).
     -->
@@ -32,34 +38,42 @@
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <!-- Header: brand + Advanced toggle (Simple view only - the
-             Advanced dashboard carries its own backbar). Pinned above the
-             scrolling column so the way out is always on screen. -->
+        <!-- Unified header (hand-check r2): the SAME anatomy in both views -
+             brand + subtitle left, ONE ghost-family button right. The right
+             button is the view's way out: "Advanced view" opens the dashboard
+             from Simple, "Back to simple view" returns from it (the dashboard
+             carries no chrome of its own). Pinned above whatever scrolls, so
+             the way out is always on screen. -->
         <Grid x:Name="HeaderView" Grid.Row="0" Margin="0,0,0,16">
             <StackPanel HorizontalAlignment="Left">
                 <TextBlock Text="{x:Static loc:SimpleViewPlaceholder.BrandName}"
                            FontSize="17" FontWeight="Bold" />
-                <TextBlock Text="{x:Static loc:SimpleViewPlaceholder.BrandTagline}"
+                <TextBlock x:Name="BrandSubText"
+                           Text="{x:Static loc:SimpleViewPlaceholder.BrandTagline}"
                            FontSize="11.5" Margin="0,2,0,0"
                            Foreground="{StaticResource MutedTextBrush}" />
             </StackPanel>
-            <Button x:Name="AdvancedToggleButton"
+            <Button x:Name="ViewToggleButton"
                     Content="Advanced view"
                     Style="{StaticResource GhostToggleStyle}"
                     HorizontalAlignment="Right"
                     VerticalAlignment="Top"
                     AutomationProperties.Name="Advanced view"
                     AutomationProperties.HelpText="Show the full dashboard with all technical details"
-                    Click="AdvancedToggleButton_Click" />
+                    Click="ViewToggleButton_Click" />
         </Grid>
 
         <!-- Simple view body: one scrolling column. The verdict card, the
              update notice, the drive rows / problem rows and the footer all
-             live inside, so nothing is ever out of reach at any window size. -->
+             live inside, so nothing is ever out of reach at any window size.
+             The column's right inset (12) is the scrollbar's breathing room
+             (hand-check r2): the cards stop short of the scrollbar instead of
+             touching it, and the scrollbar itself sits inside the shell's
+             right margin - the spacing the left side has. -->
         <ScrollViewer x:Name="SimpleScroll" Grid.Row="1"
                       VerticalScrollBarVisibility="Auto"
                       HorizontalScrollBarVisibility="Disabled">
-            <StackPanel x:Name="SimpleContent" VerticalAlignment="Top">
+            <StackPanel x:Name="SimpleContent" Margin="0,0,12,0" VerticalAlignment="Top">
 
                 <!-- Verdict card: status dot + one-line verdict (updated live) -->
                 <Border x:Name="VerdictCard"
@@ -331,7 +345,8 @@
 
         <!-- The Advanced dashboard (ticket #8) takes the whole body cell when
              shown; its own ScrollViewer scrolls it, so it never nests inside
-             the Simple column. -->
+             the Simple column. The unified header above stays pinned in this
+             view too and carries the way back (hand-check r2). -->
         <Border x:Name="AdvancedDashboardHost" Grid.Row="1"
                 Visibility="Collapsed"
                 HorizontalAlignment="Stretch"

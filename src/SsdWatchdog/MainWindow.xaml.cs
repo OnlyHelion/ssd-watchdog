@@ -1,6 +1,8 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Globalization;
 using System.Windows;
+using System.Windows.Automation;
 using SsdWatchdog.Config;
 using SsdWatchdog.Detection;
 using SsdWatchdog.Updates;
@@ -12,7 +14,9 @@ namespace SsdWatchdog;
 /// view is the default plain-language per-drive list; the Advanced view is
 /// the A1 dashboard (<see cref="AdvancedDashboard"/>), revealed by the ghost
 /// toggle and persisted across restarts via the config file's view section.
-/// <see cref="UpdateFromResult"/> is fed by the monitor loop (via the UI
+/// The pinned header is one anatomy in both views (hand-check r2): brand +
+/// subtitle left, a single ghost-family action right that is the view's way
+/// out. <see cref="UpdateFromResult"/> is fed by the monitor loop (via the UI
 /// dispatcher) as snapshots arrive - both panels are projected from every
 /// result, so the round trip returns to the SAME Simple view.
 ///
@@ -39,13 +43,23 @@ public partial class MainWindow : Window
     private string? _updateReleaseUrl;
     private bool _updateNoticeShown;
     private UiSnapshot? _lastSnapshot;
+    private ViewMode _viewMode = ViewMode.Simple;
+
+    /// <summary>The unified header's right-hand action: one ghost button whose
+    /// label and meaning follow the view (hand-check r2).</summary>
+    private const string AdvancedViewLabel = "Advanced view";
+    private const string BackToSimpleLabel = "Back to simple view";
+    private const string AdvancedViewHelp = "Show the full dashboard with all technical details";
+    private const string BackToSimpleHelp = "Return to the plain-language Simple view";
 
     public MainWindow()
     {
         InitializeComponent();
         Closing += OnClosing;
+        // The shell owns the way out in BOTH views now (hand-check r2): the
+        // dashboard carries no back chrome, so the unified header's button is
+        // the only back control and it is wired straight to the view toggle.
         Dashboard.DismissRequested += (_, incidentId) => DismissIncident?.Invoke(incidentId);
-        Dashboard.BackRequested += (_, _) => ShowSimpleView(persist: true);
     }
 
     /// <summary>
@@ -185,6 +199,10 @@ public partial class MainWindow : Window
 
         // The Advanced dashboard (ticket #8): same snapshot, technical figures.
         Dashboard.Update(snapshot);
+
+        // The unified header's subtitle in Advanced mode carries the dashboard's
+        // HISTORY & WEAR line with its live timestamp (hand-check r2).
+        RefreshHeaderSubLine(_viewMode == ViewMode.Advanced);
     }
 
     /// <summary>
@@ -210,7 +228,20 @@ public partial class MainWindow : Window
         }
     }
 
-    private void AdvancedToggleButton_Click(object sender, RoutedEventArgs e) => ShowAdvancedView(persist: true);
+    private void ViewToggleButton_Click(object sender, RoutedEventArgs e)
+    {
+        // One button, two meanings (hand-check r2): the unified header's right
+        // action is the view's way out - open the dashboard from Simple,
+        // return from Advanced.
+        if (_viewMode == ViewMode.Advanced)
+        {
+            ShowSimpleView(persist: true);
+        }
+        else
+        {
+            ShowAdvancedView(persist: true);
+        }
+    }
 
     // ---------- view toggle (ticket #8) ----------
 
@@ -232,12 +263,20 @@ public partial class MainWindow : Window
     private void ApplyViewMode(ViewMode mode, bool persist)
     {
         bool advanced = mode == ViewMode.Advanced;
+        _viewMode = mode;
 
-        // Simple-view chrome hides in the Advanced view: the dashboard
-        // carries its own backbar, header, and Self-footprint panel. The
-        // scrolling column hides as one (hand-check r1: the verdict, rows
-        // and footer are a single scrollable surface now).
-        HeaderView.Visibility = advanced ? Visibility.Collapsed : Visibility.Visible;
+        // The unified header stays pinned in BOTH views (hand-check r2): same
+        // anatomy everywhere - brand + subtitle left, one ghost action right.
+        // Only the subtitle copy and the action's label/meaning change; the
+        // dashboard carries no header or back chrome of its own.
+        ViewToggleButton.Content = advanced ? BackToSimpleLabel : AdvancedViewLabel;
+        AutomationProperties.SetName(ViewToggleButton, advanced ? BackToSimpleLabel : AdvancedViewLabel);
+        AutomationProperties.SetHelpText(ViewToggleButton, advanced ? BackToSimpleHelp : AdvancedViewHelp);
+        RefreshHeaderSubLine(advanced);
+
+        // Simple-view chrome hides in the Advanced view: the scrolling column
+        // hides as one (hand-check r1: the verdict, rows and footer are a
+        // single scrollable surface now).
         SimpleScroll.Visibility = advanced ? Visibility.Collapsed : Visibility.Visible;
         AdvancedDashboardHost.Visibility = advanced ? Visibility.Visible : Visibility.Collapsed;
 
@@ -260,6 +299,32 @@ public partial class MainWindow : Window
         {
             ConfigFile.SaveViewMode(mode);
         }
+    }
+
+    /// <summary>
+    /// The unified header's subtitle (hand-check r2): the Simple view's brand
+    /// tagline, or - in the Advanced view - the dashboard's "HISTORY & WEAR ·
+    /// &lt;generated&gt;" line: same anatomy, per-view content. The timestamp
+    /// follows the latest snapshot; before the first tick the label stands
+    /// alone rather than showing an empty or stale figure.
+    /// </summary>
+    private void RefreshHeaderSubLine(bool advanced)
+    {
+        if (!advanced)
+        {
+            BrandSubText.Text = SimpleViewPlaceholder.BrandTagline;
+            return;
+        }
+
+        string line = AdvancedViewCopy.HistoryWearSubLabel;
+        if (_lastSnapshot is { } snapshot)
+        {
+            line = string.Join(
+                " · ",
+                line,
+                snapshot.Result.Timestamp.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture));
+        }
+        BrandSubText.Text = line;
     }
 
     /// <summary>
