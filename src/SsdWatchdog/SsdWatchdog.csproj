@@ -82,7 +82,7 @@
         WMI reads for the exposure scan (Win32_VideoController; ticket #4).
         10.0.x aligns with the .NET 10 TFM; all reads are non-admin.
     -->
-    <PackageReference Include="System.Management" Version="10.0.16" />
+    <PackageReference Include="System.Management" Version="11.0.1" />
     <!--
         Note: the toolkit's transitive System.Drawing.Common 4.7.0 advisory
         (NU1904) does not apply - net10.0-windows10.0.17763 ships a patched
@@ -102,7 +102,7 @@
         runtime - verified: the publish output stays ONE exe, no stray
         e_sqlite3.dll). Raw ADO.NET, no EF Core: the footprint stays small.
     -->
-    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.16" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.1" />
     <!--
         Deep-scan ETW source (ticket #24, ADR-0002 GO): Microsoft-Windows-Kernel-File
         via a dedicated named session. netstandard2.0 works on the net10.0-windows
