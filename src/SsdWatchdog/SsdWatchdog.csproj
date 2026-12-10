@@ -121,13 +121,17 @@
     build/native/<arch>/KernelTraceControl.dll (WPT kernel-trace-control P/Invoke,
     lazy-loaded), build/native/<arch>/msdia140.dll (DIA symbol SDK), and the two
     COM interop assemblies TraceReloggerLib.dll + Dia2Lib.dll (PerfView relogger/
-    symbols features). For win-x64 that is ~2.5 MB of dead weight next to the exe.
-    The strip removes those <None> items BEFORE BeforeBuild/GetCopyToOutputDirectoryItems
-    (hooking only BeforePublish is too late - CopyToPublishDirectory=Always
-    propagation is computed earlier). The reference-level strip is deliberately
-    omitted: the spike measured it a no-op (the COM assemblies flow through a
-    NuGet copy path, not the Reference item set) and they never ride the single-file
-    bundle anyway (zero exe-size impact). Set StripTraceEvent=false to keep them.
+    symbols features). The strip removes those <None> items BEFORE
+    BeforeBuild/GetCopyToOutputDirectoryItems (hooking only BeforePublish is too
+    late - CopyToPublishDirectory=Always propagation is computed earlier).
+    Measured in THIS project's config (win-x64 RID): the native pair never
+    flows (the props' ProcessorArchitecture condition does not match a RID
+    build), and the COM pair (~82 KB) rides only the plain build output via a
+    NuGet copy path no item removal reaches - addendum A5: "no action needed
+    for single-file shipping". Verified: the publish output is the single exe
+    (+ pdb), all four absent, and the published exe runs. Set
+    StripTraceEvent=false to keep the items (e.g. for non-single-file builds
+    on configs where the native pair does flow).
   -->
   <PropertyGroup>
     <StripTraceEvent Condition="'$(StripTraceEvent)' == ''">true</StripTraceEvent>
@@ -140,7 +144,7 @@
           Condition="'%(Filename)' == 'KernelTraceControl' or '%(Filename)' == 'msdia140' or '%(Filename)' == 'TraceReloggerLib' or '%(Filename)' == 'Dia2Lib'" />
       <None Remove="@(_StripTraceEventCandidate)" />
     </ItemGroup>
-    <Message Text="STRIP-TRACEEVENT: removed $(@(_StripTraceEventCandidate->Count())) None items" Importance="high" />
+    <Message Text="STRIP-TRACEEVENT: removed [@(_StripTraceEventCandidate->'%(Filename)')] None items" Importance="high" />
   </Target>
 
   <ItemGroup>
