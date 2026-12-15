@@ -88,7 +88,7 @@ internal static class WearMath
             TypeHint: snapshot.TypeHint);
     }
 
-    /// <summary>Decimal terabyte (10^12 bytes) - TBW ratings are decimal, per the ledger.</summary>
+    /// <summary>Decimal terabyte (10^12 bytes) - TBW ratings are decimal.</summary>
     private const double TbBytes = 1_000_000_000_000;
 
     /// <summary>ATA attribute ids that can carry a host-write total (units vary by vendor).</summary>
